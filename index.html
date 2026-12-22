@@ -1170,7 +1170,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放；靠近边线会自动吸附，点「安装」时再检查柱子／障碍物冲突。',
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；选中房间后拖动即可移动。靠近边线会自动吸附，不合适会提醒；出入口白色标注可拖动，选中房间可加入口／加出口。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。'
   };
 
@@ -1217,7 +1217,8 @@ if (typeof window !== 'undefined') window.Core = Core;
   let view = { cx: 0, cy: 0, z: 0.05 };
   let ui = { step: 1, tool: 'paint', selected: null, stamp: null, overlap: false, calib: null, narrow: null, issues: [],
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
-    columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null };
+    columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
+    doorDrag: null, addDoorMark: null };
   let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
@@ -1799,7 +1800,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
     $('structureGuide').close();
     discardObstacleDraft();
-    held=null;roomDrag=null;ui.selected=null;
+    held=null;roomDrag=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;
     document.body.dataset.phase=n;
     $('panel').scrollTop=0;
     ui.directEdit=false;ui.siteFocus=false;ui.step = n; ui.tool = 'paint'; ui.stamp = null; ui.calib = null; ui.ghost = null;
@@ -1921,7 +1922,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 4) {
-      hint.textContent='选择产品后自动排布，或按清单逐间摆放；只需把房间完整放进场地，靠近边线会自动吸附，点「安装」时再检查冲突。淡黄色为公共区。';
+      hint.textContent=ui.addDoorMark?'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'标注；按 Esc 取消。':'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动；未贴紧的连接会自动补通道。白色出入口标注可沿允许位置拖动或点击后加入口／加出口，淡黄色为公共区。';
       h='<button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>';
     } else if (s === 5) {
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
@@ -2434,28 +2435,123 @@ grant select on public.fp_projects to anon;`;
     }
   }
 
-  // Each port is a set of intervals along the walls, in local drawing units.
-  function bands(s,key){
+  // 规则允许的开门线段（房间局部坐标，单位与房间格子一致）。
+  function ruleBands(s,key){
     const out=[];
     for(const raw of portDirs(s.r,key)){
       const [x,y,d]=transformPort(s,raw);
-      if(d<4){out.push({side:d,lo:d%2?y:x,hi:d%2?y:x,line:d%2?x:y});continue;}
+      if(d<4){
+        if(d===0)out.push({raw,side:0,lo:s.x,hi:s.x+s.w,line:s.y});
+        else if(d===1)out.push({raw,side:1,lo:s.y,hi:s.y+s.h,line:s.x+s.w});
+        else if(d===2)out.push({raw,side:2,lo:s.x,hi:s.x+s.w,line:s.y+s.h});
+        else out.push({raw,side:3,lo:s.y,hi:s.y+s.h,line:s.x});
+        continue;
+      }
       const limits=portRange(s.r,key,raw)||{w:0,h:0};
       const [right,bottom]=anchors[d];
       const horizontal=s.turn%2?'h':'w', vertical=s.turn%2?'w':'h';
       const dx=s.w*Math.min(1,limits[horizontal]/s.r[horizontal]);
       const dy=s.h*Math.min(1,limits[vertical]/s.r[vertical]);
       out.push(...[
-        {side:bottom?2:0,lo:right?x-dx:x,hi:right?x:x+dx,line:y},
-        {side:right?1:3,lo:bottom?y-dy:y,hi:bottom?y:y+dy,line:x}
+        {raw,side:bottom?2:0,lo:right?x-dx:x,hi:right?x:x+dx,line:y},
+        {raw,side:right?1:3,lo:bottom?y-dy:y,hi:bottom?y:y+dy,line:x}
       ].filter(b=>b.hi>b.lo || (!dx&&!dy)));
     }
     return out;
   }
+  function allSideBands(s){
+    return [
+      {side:0,lo:s.x,hi:s.x+s.w,line:s.y},
+      {side:1,lo:s.y,hi:s.y+s.h,line:s.x+s.w},
+      {side:2,lo:s.x,hi:s.x+s.w,line:s.y+s.h},
+      {side:3,lo:s.y,hi:s.y+s.h,line:s.x}
+    ];
+  }
+  function allowedDoorBands(s,key){
+    const allowed=ruleBands(s,key);
+    return allowed.length?allowed:allSideBands(s);
+  }
+  function bandMark(s,b){
+    const vertical=b.side%2===1,len=vertical?s.h:s.w;
+    const mid=b.hi>b.lo?(b.lo+b.hi)/2:b.lo;
+    const t=len>0?((vertical?mid-s.y:mid-s.x)/len):0;
+    return {side:b.side,t:Math.max(0,Math.min(1,t))};
+  }
+  function defaultDoorMarks(s,key){
+    const out=[],rawDirs=portDirs(s.r,key);
+    for(const raw of rawDirs){
+      const bs=ruleBands(s,key).filter(b=>b.raw===raw&&b.hi>b.lo);
+      if(bs.length)out.push(...bs.map(b=>bandMark(s,b)));
+      else {
+        const [, ,d]=transformPort(s,raw);
+        out.push(d===4?{side:0,t:0}:d===5?{side:0,t:1}:d===6?{side:2,t:1}:{side:2,t:0});
+      }
+    }
+    return out;
+  }
+  function doorMarks(s,key){
+    const custom=s.doors&&s.doors[key];
+    return Array.isArray(custom)?custom:defaultDoorMarks(s,key);
+  }
+  function markBand(s,m){
+    const side=((m.side%4)+4)%4,t=Math.max(0,Math.min(1,m.t));
+    if(side===0)return {side,lo:s.x+t*s.w,hi:s.x+t*s.w,line:s.y};
+    if(side===1)return {side,lo:s.y+t*s.h,hi:s.y+t*s.h,line:s.x+s.w};
+    if(side===2)return {side,lo:s.x+t*s.w,hi:s.x+t*s.w,line:s.y+s.h};
+    return {side,lo:s.y+t*s.h,hi:s.y+t*s.h,line:s.x};
+  }
+  function markPoint(s,m){
+    const side=((m.side%4)+4)%4,t=Math.max(0,Math.min(1,m.t));
+    if(side===0)return [s.x+t*s.w,s.y,0];
+    if(side===1)return [s.x+s.w,s.y+t*s.h,1];
+    if(side===2)return [s.x+t*s.w,s.y+s.h,2];
+    return [s.x,s.y+t*s.h,3];
+  }
+  function markToPoint(m){
+    const side=((m.side%4)+4)%4,t=Math.max(0,Math.min(1,m.t));
+    return side===0?[t,0]:side===1?[1,t]:side===2?[t,1]:[0,t];
+  }
+  function pointToMark(p){
+    let best={side:0,t:Math.max(0,Math.min(1,p[0]))},dist=Math.abs(p[1]);
+    const trySide=(side,score,t)=>{if(score<dist-1e-9){dist=score;best={side,t:Math.max(0,Math.min(1,t))};}};
+    trySide(1,Math.abs(1-p[0]),p[1]);
+    trySide(2,Math.abs(1-p[1]),p[0]);
+    trySide(3,Math.abs(p[0]),p[1]);
+    return best;
+  }
+  function transformDoors(doors,oldTurn,oldMirrored,newTurn,newMirrored){
+    const out={};
+    for(const key of ['entry','exit']){
+      if(!Array.isArray(doors?.[key]))continue;
+      out[key]=doors[key].map(m=>{
+        let p=markToPoint(m);
+        for(let i=0;i<((oldTurn%4)+4)%4;i++)p=[p[1],1-p[0]];
+        if(oldMirrored)p=[1-p[0],p[1]];
+        if(newMirrored)p=[1-p[0],p[1]];
+        for(let i=0;i<((newTurn%4)+4)%4;i++)p=[1-p[1],p[0]];
+        return pointToMark(p);
+      });
+    }
+    return out;
+  }
+  // 已摆放房间可以有自己的门标位置；没有自定义时使用规则给出的默认门位。
+  function bands(s,key){
+    const custom=s.doors&&s.doors[key];
+    return Array.isArray(custom)?custom.map(m=>markBand(s,m)):ruleBands(s,key);
+  }
   function rangeLines(s,key,scale,stroke){
-    return bands(s,key).filter(b=>b.hi>b.lo).map(b=>{
+    return ruleBands(s,key).filter(b=>b.hi>b.lo).map(b=>{
       const point=t=>b.side%2?[b.line*scale,t*scale]:[t*scale,b.line*scale];
       return `<path d="M${point(b.lo)}L${point(b.hi)}" stroke="${key==='entry'?'#13795b':'#d05824'}" stroke-width="${stroke}" stroke-linecap="round"/>`;
+    }).join('');
+  }
+  function doorLabels(s,key,coordScale,pxUnit,interactive=false){
+    const color=key==='entry'?'#13795b':'#b04417';
+    return doorMarks(s,key).map((m,i)=>{
+      const [x,y,side]=markPoint(s,m),X=x*coordScale,Y=y*coordScale;
+      const w=36*pxUnit,h=18*pxUnit,fs=11.5*pxUnit;
+      const attrs=interactive?` class="door-mark" data-door-block="${esc(s.r.id)}" data-door-key="${key}" data-door-index="${i}" pointer-events="all" style="cursor:${side%2?'ns-resize':'ew-resize'}"`:' pointer-events="none"';
+      return `<g${attrs}><rect x="${X-w/2}" y="${Y-h/2}" width="${w}" height="${h}" rx="${h/2}" fill="#ffffff" stroke="${color}" stroke-width="${1.3*pxUnit}"/><text x="${X}" y="${Y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${key==='entry'?'入口':'出口'}</text></g>`;
     }).join('');
   }
   function connectionZones(a,b,ak='exit',bk='entry'){
@@ -2474,13 +2570,11 @@ grant select on public.fp_projects to anon;`;
     const scale=Math.min(104/r.w,82/r.h);
     const w=r.w*scale,h=r.h*scale;
     const rect={r,turn:0,w,h,x:(128-w)/2,y:(106-h)/2};
-    const marker=(key,color)=>{
-      return rangeLines(rect,key,1,5)+ports(rect,key).map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4" fill="${color}" stroke="white" stroke-width="1.8"/>`).join('');
-    };
+    const marker=key=>rangeLines(rect,key,1,5)+doorLabels(rect,key,1,.68,false);
     const labels=key=>portDirs(r,key).map(d=>faces[d]).join('、')||'未选择';
     return `<svg viewBox="0 0 128 106" role="img" aria-label="宽 ${r.w}，深 ${r.h}，入口${labels('entry')}，出口${labels('exit')}">
       <rect x="${rect.x}" y="${rect.y}" width="${w}" height="${h}" fill="${esc(r.color)}" stroke="#304842" stroke-width="1.4"/>
-      ${marker('entry','#13795b')}${marker('exit','#d05824')}</svg>
+      ${marker('entry')}${marker('exit')}</svg>
       <figcaption><span style="color:#13795b">● 入·${labels('entry')}</span><span style="color:#b04417">● 出·${labels('exit')}</span></figcaption>`;
   }
   const editor=document.createElement('dialog');
@@ -2547,6 +2641,7 @@ grant select on public.fp_projects to anon;`;
     const r={...start.r,minW:start.r.minW??start.r.w,minH:start.r.minH??start.r.h,
       w:(start.turn%2?h:w)*BASE,h:(start.turn%2?w:h)*BASE};
     const next=shape(r,start.turn,start.x+(dx<0?start.w-w:0),start.y+(dy<0?start.h-h:0),start.mirrored);
+    if(start.doors)next.doors=start.doors;
     // Keep a centred connection aligned while growing parallel to its wall.
     const keepCenter={...next,x:start.x+Math.floor((start.w-w)/2),y:start.y+Math.floor((start.h-h)/2)};
     const options=[next,{...next,x:keepCenter.x},{...next,y:keepCenter.y},keepCenter];
@@ -2566,7 +2661,7 @@ grant select on public.fp_projects to anon;`;
       toast('拉伸后超出场地范围，已恢复原尺寸');
     }
     held.resize=null;
-    renderLib();render();
+    install();
   }
   function blankRoom(i) {
     return {id:uid(), name:'房间 '+(i+1),w:3000,h:3000,color:['#9fd5d1','#aec7f0','#efb3a4','#c6b7e7'][i%4],
@@ -2582,11 +2677,14 @@ grant select on public.fp_projects to anon;`;
     for(const pair of links)for(let i=0;i<2;i++)
       if(pair[i][0]===id&&pair[i][1]===key)return pair[1-i];
   }
-  function terminalsOf(p){
+  function terminalsOf(p,rooms=null){
     const links=edgesOf(p),ends=[];
     for(const r of p?.rooms||[]){
-      if(!peer(links,r.id,'exit'))ends.push([r.id,'exit']);
-      if(r.publicEntry&&!peer(links,r.id,'entry'))ends.push([r.id,'entry']);
+      const s=rooms?.find(x=>x.r.id===r.id);
+      const hasEntry=s?doorMarks(s,'entry').length>0:portDirs(r,'entry').length>0;
+      const hasExit=s?doorMarks(s,'exit').length>0:portDirs(r,'exit').length>0;
+      if(hasExit&&!peer(links,r.id,'exit'))ends.push([r.id,'exit']);
+      if(r.publicEntry&&hasEntry&&!peer(links,r.id,'entry'))ends.push([r.id,'entry']);
     }
     return ends;
   }
@@ -2596,10 +2694,10 @@ grant select on public.fp_projects to anon;`;
       const other=peer(links,id,key);
       if(other)seen.add(other[0]);
     }
-    return p.rooms.find(r=>!seen.has(r.id));
+    return p.rooms.find(r=>!seen.has(r.id)&&(portDirs(r,'entry').length||portDirs(r,'exit').length));
   }
   function publicPlans(p,rooms,mask){
-    return terminalsOf(p).map(([id,key])=>{
+    return terminalsOf(p,rooms).map(([id,key])=>{
       const pair=[[id,key]],s=rooms.find(o=>o.r.id===id);
       if(!s)return {pair,state:'待安装',terminal:true};
       for(const {side,lo,hi,line} of bands(s,key)){
@@ -2814,8 +2912,12 @@ grant select on public.fp_projects to anon;`;
       row.querySelectorAll('[data-port-key]').forEach(cb=>cb.onchange=()=>{
         const key=cb.dataset.portKey;
         const dirs=[...row.querySelectorAll(`[data-port-key="${key}"]:checked`)].map(x=>Number(x.value)).sort((a,b)=>a-b);
-        if(!dirs.length){cb.checked=true;return toast('每个房间的'+portNames[key]+'至少保留一个位置');}
         editing.rooms[i][key]=dirs;
+        if(!dirs.length){
+          editing.links=editing.links.filter(pair=>!pair.some(([id,k])=>id===editing.rooms[i].id&&k===key));
+          if(key==='entry')editing.rooms[i].publicEntry=false;
+          syncLinks();
+        }
         rangeControls(row,editing.rooms[i]);
         row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
       });
@@ -2841,7 +2943,6 @@ grant select on public.fp_projects to anon;`;
       const error=msg=>$('productError').textContent=msg;
       if(!editing.rooms.length)return error('产品至少需要 1 个房间，请先点「添加房间」');
       if(!editing.name.trim()||editing.rooms.some(r=>!r.name.trim()))return error('请填完整产品名和房间名');
-      if(editing.rooms.some(r=>!portDirs(r,'entry').length||!portDirs(r,'exit').length))return error('每个房间的入口和出口都至少选择一个位置');
       if(editing.rooms.some(r=>portDirs(r,'entry').some(d=>portDirs(r,'exit').includes(d))))return error('入口和出口不能选择同一个位置');
       for(const r of editing.rooms){
         if(r.sizeMode==='flex' && (r.maxW<r.w || r.maxH<r.h))return error(r.name+' 的上限需大于或等于起始值');
@@ -2976,7 +3077,8 @@ grant select on public.fp_projects to anon;`;
     return portDirs(s.r,key).map(raw=>transformPort(s,raw));
   }
   function port(s,key){
-    return ports(s,key)[0]||[s.x,s.y,0];
+    const marks=doorMarks(s,key);
+    return marks.length?markPoint(s,marks[0]):[s.x,s.y,0];
   }
   function compatiblePorts(a,b){
     if(a<4 || b<4)return a<4 && (a+2)%4===b;
@@ -2985,7 +3087,9 @@ grant select on public.fp_projects to anon;`;
   }
   function placed(except){
     return model.blocks.filter(b=>b.rule&&b.id!==except).map(b=>{
-      const box=cellsBox(b.cells);return shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);
+      const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);
+      if(b.doors)s.doors=b.doors;
+      return s;
     });
   }
   function joint(a,b,ak,bk){
@@ -3009,7 +3113,9 @@ grant select on public.fp_projects to anon;`;
     return mask.fits(s.x,s.y,s.w,s.h)&&!others.some(o=>overlaps(s,o))&&!mask.columnInterior(s.x,s.y,s.w,s.h);
   }
   function materialize(s){
-    return {id:s.r.id,name:s.r.name,color:s.r.color,rule:s.r,turn:s.turn,mirrored:s.mirrored,cells:C.rectCells(s.x,s.y,s.w,s.h)};
+    const b={id:s.r.id,name:s.r.name,color:s.r.color,rule:s.r,turn:s.turn,mirrored:s.mirrored,cells:C.rectCells(s.x,s.y,s.w,s.h)};
+    if(s.doors)b.doors=structuredClone(s.doors);
+    return b;
   }
   function solve(product){
     const masks=new Map(),chosen=[],links=edgesOf(product),routing=routeMask();
@@ -3078,18 +3184,21 @@ grant select on public.fp_projects to anon;`;
       if(auto)toast('这次未找到完整排法，请逐间尝试旋转或调整产品尺寸');
     }
   }
-  function pickup(r,turn,mirrored){
+  function pickup(r,turn,mirrored,autoInstall=false){
     if(!model.boundary.length)return;
+    ui.addDoorMark=null;ui.doorDrag=null;
     const old=placed().find(s=>s.r.id===r.id);
     const current=held?.s.r.id===r.id && turn!==undefined ? held.s : old;
     const keepPosition=current&&(current!==held?.s||held.preview!==null);
-    const s=shape(current?.r??r,turn??old?.turn??0,0,0,mirrored??current?.mirrored);
+    const nextTurn=turn??old?.turn??0,nextMirrored=mirrored??current?.mirrored;
+    const s=shape(current?.r??r,nextTurn,0,0,nextMirrored);
+    if(current?.doors)s.doors=transformDoors(current.doors,current.turn,current.mirrored,s.turn,s.mirrored);
     const mask=siteBoundsMask(),others=placed(r.id);
     held={s,mask,others,preview:null,conflict:null,snapTargets:roomSnapTargets(r.id)};
     ui.selected=null;
     if(keepPosition)previewAt(current.x+Math.floor(current.w/2),current.y+Math.floor(current.h/2),false);
+    if(autoInstall){install();return;}
     renderLib();render();
-    $('installRoom')?.scrollIntoView({block:'nearest'});
   }
   function roomPlacementConflict(s){
     const b=materialize(s),bset=cellsSet(model.boundary);
@@ -3117,24 +3226,104 @@ grant select on public.fp_projects to anon;`;
     held.conflict=null;
   }
   function install(){
-    if(held?.resize)return;
-    if(!held?.preview)return toast('请先把房间完整放到场地范围内');
+    if(held?.resize)return false;
+    if(!held?.preview){toast('请先把房间完整放到场地范围内');render();return false;}
     const conflict=roomPlacementConflict(held.s);
     if(conflict){
       held.conflict=conflict;
       renderLib();render();
-      return toast(conflict.message+'，已圈出问题，未安装');
+      toast(conflict.message+'，已圈出问题，未安装');
+      return false;
     }
+    const beforeCount=ui.issues.length;
     snap();model.blocks=model.blocks.filter(b=>b.id!==held.s.r.id);
     model.blocks.push(materialize(held.s));ui.selected=held.s.r.id;held=null;refresh();
+    if(ui.issues.length>beforeCount)toast('已放上，但提醒：'+ui.issues[ui.issues.length-1].message);
+    return true;
+  }
+  function closestDoorSpot(s,bands,px,py){
+    let best=null;
+    for(const b of bands){
+      const vertical=b.side%2===1;
+      const x=vertical?b.line:Math.max(b.lo,Math.min(b.hi,px));
+      const y=vertical?Math.max(b.lo,Math.min(b.hi,py)):b.line;
+      const dist=Math.hypot(x-px,y-py);
+      if(!best||dist<best.dist){
+        const len=vertical?s.h:s.w,coord=vertical?y-s.y:x-s.x;
+        best={mark:{side:b.side,t:len>0?Math.max(0,Math.min(1,coord/len)):0},dist};
+      }
+    }
+    return best;
+  }
+  function allowedBandsForMark(s,key,index){
+    const rule=ruleBands(s,key),mark=doorMarks(s,key)[index];
+    if(!mark)return allowedDoorBands(s,key);
+    if(!rule.length)return allSideBands(s);
+    const p=markBand(s,mark);
+    const covered=rule.some(b=>b.side===p.side&&p.lo>=Math.min(b.lo,b.hi)-1e-6&&p.lo<=Math.max(b.lo,b.hi)+1e-6);
+    return covered?rule:rule.concat([allSideBands(s)[p.side]]);
+  }
+  function beginDoorDrag(e,el){
+    const id=el.dataset.doorBlock,key=el.dataset.doorKey,index=+el.dataset.doorIndex;
+    const b=model.blocks.find(x=>x.id===id);if(!b?.rule)return false;
+    ui.selected=id;ui.addDoorMark=null;
+    ui.doorDrag={id,key,index,pointerId:e.pointerId,started:false};
+    e.preventDefault();
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    renderBar();render();
+    return true;
+  }
+  function moveDoorMark(e){
+    const d=ui.doorDrag;if(!d||d.pointerId!==e.pointerId)return;
+    const b=model.blocks.find(x=>x.id===d.id);if(!b?.rule)return;
+    const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);
+    const [,,wx,wy]=cellAt(e);
+    if(!d.started){
+      d.started=true;snap();
+      if(!b.doors)b.doors={};
+      if(!Array.isArray(b.doors[d.key]))b.doors[d.key]=defaultDoorMarks(s,d.key).map(m=>({...m}));
+    }
+    if(!Array.isArray(b.doors?.[d.key])||!b.doors[d.key][d.index])return;
+    s.doors=b.doors;
+    const spot=closestDoorSpot(s,allowedBandsForMark(s,d.key,d.index),wx/BASE,wy/BASE);
+    if(!spot)return;
+    b.doors[d.key][d.index]=spot.mark;
+    render();
+  }
+  function finishDoorDrag(){
+    if(!ui.doorDrag)return;
+    const d=ui.doorDrag;ui.doorDrag=null;
+    if(d.started)refresh();else {renderBar();render();}
+  }
+  function startAddDoor(b,key){
+    ui.selected=b.id;ui.addDoorMark={id:b.id,key};hideFloat();
+    renderBar();render();
+    toast('请点击这间房的边线加'+(key==='entry'?'入口':'出口')+'标注，Esc 取消');
+  }
+  function addDoorMarkAt(e,cx,cy,wx,wy){
+    const pending=ui.addDoorMark;if(!pending)return false;
+    const b=model.blocks.find(x=>x.id===pending.id);
+    if(!b?.rule){ui.addDoorMark=null;renderBar();render();return true;}
+    const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);
+    const spot=closestDoorSpot(s,allowedDoorBands(s,pending.key),wx/BASE,wy/BASE);
+    const inside=cx>=box.x0&&cx<box.x1&&cy>=box.y0&&cy<box.y1;
+    const tol=Math.max(3,20/(view.z*BASE));
+    if(!spot||(!inside&&spot.dist>tol)){toast('请点击这间房的边线附近');return true;}
+    snap();
+    if(!b.doors)b.doors={};
+    if(!Array.isArray(b.doors[pending.key]))b.doors[pending.key]=defaultDoorMarks(s,pending.key).map(m=>({...m}));
+    b.doors[pending.key].push(spot.mark);
+    ui.addDoorMark=null;ui.selected=b.id;
+    refresh();
+    toast('已添加'+(pending.key==='entry'?'入口':'出口')+'标注，可拖动调整');
+    return true;
   }
   function productOverlay(){
     if(ui.step!==4)return '';
     let html='';
     for(const s of placed(held?.s.r.id)){
       for(const key of ['entry','exit']){
-        html+=rangeLines(s,key,BASE,5/view.z);
-        for(const [x,y] of ports(s,key))html+=`<circle cx="${x*BASE}" cy="${y*BASE}" r="${5/view.z}" stroke="white" stroke-width="${1.5/view.z}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
+        html+=rangeLines(s,key,BASE,5/view.z)+doorLabels(s,key,BASE,1/view.z,true);
       }
     }
     if(!held)return html;
@@ -3142,8 +3331,7 @@ grant select on public.fp_projects to anon;`;
     html+=`<g transform="scale(${BASE})" pointer-events="none">`;
     if(preview!==null)html+=`<rect data-room-preview="1" data-x="${s.x}" data-y="${s.y}" data-w="${s.w}" data-h="${s.h}" x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${preview?s.r.color:'#ff7368'}" fill-opacity=".6" stroke="${preview&&!held.conflict?'#10665b':'#c22926'}" stroke-width="${2/view.z/BASE}"/>`;
     if(preview!==null)for(const key of ['entry','exit']){
-      html+=rangeLines(s,key,1,5/view.z/BASE);
-      for(const [x,y] of ports(s,key))html+=`<circle cx="${x}" cy="${y}" r="${5/view.z/BASE}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
+      html+=rangeLines(s,key,1,5/view.z/BASE)+doorLabels(s,key,1,1/(view.z*BASE),false);
     }
 
     if(preview!==null){
@@ -3177,7 +3365,7 @@ grant select on public.fp_projects to anon;`;
       }).join('')}
       ${disconnected(p)?'<p class="bad">有房间组合缺少公共区末端，请编辑产品连接。</p>':''}
       <div id="linkStatus">${linkSummary(installedLinks)}</div>
-      ${held?`<p>${held.preview===null?'在场地内点击或拖动摆放房间；':''}只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附。点「安装」时才检查冲突：避柱房间内部出现柱子（或任何房间压到障碍物）会圈出问题并阻止安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，然后点「安装」。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}<button class="btn main" id="installRoom">安装</button></div>`:''}
+      ${held?`<p>${held.preview===null?'在场地内点一下或拖动摆放房间；':''}松开鼠标就会自动安装。只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附。安装时若发现不合适会圈出问题并提醒：避柱房间内部出现柱子（或任何房间压到障碍物）时不会安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，松开自动安装。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}</div>`:''}
       <button class="btn wide" id="repack">重新自动排布</button>`:''}`;
     $('createProduct').onclick=()=>editProduct();
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
@@ -3199,7 +3387,6 @@ grant select on public.fp_projects to anon;`;
       if($('uninstall'))$('uninstall').onclick=()=>{
         snap();model.blocks=model.blocks.filter(b=>b.id!==held.s.r.id);held=null;refresh();
       };
-      $('installRoom').onclick=install;
     }
   }
 
@@ -3861,6 +4048,11 @@ grant select on public.fp_projects to anon;`;
     if (e.button !== 0) return;
     const [cx, cy, wx, wy] = cellAt(e);
 
+    if(ui.step===4&&!held&&!ui.calib&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
+      if(ui.addDoorMark&&addDoorMarkAt(e,cx,cy,wx,wy))return;
+      const markEl=e.target.closest?.('.door-mark');
+      if(markEl&&beginDoorDrag(e,markEl))return;
+    }
     if(!ui.calib&&!held&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
       const jump=n=>{if(ui.step!==n){const old={...view};setStep(n);view=old;}};
       const door=model.openings.find(o=>o.id===e.target.closest('[data-opening]')?.dataset.opening||edgeDistance(o.edge,wx/BASE,wy/BASE)*BASE*view.z<6);
@@ -3947,6 +4139,7 @@ grant select on public.fp_projects to anon;`;
 
   window.addEventListener('pointermove', e => {
     if(held?.resize?.id===e.pointerId)return updateResize(e);
+    if(ui.doorDrag?.pointerId===e.pointerId)return moveDoorMark(e);
     if(roomDrag?.start&&!held&&Math.hypot(e.clientX-roomDrag.sx,e.clientY-roomDrag.sy)>4)pickup(roomDrag.start.rule,roomDrag.start.turn);
     if(roomDrag&&held){
       const [x,y]=cellAt(e),s=held.s;
@@ -3995,7 +4188,12 @@ grant select on public.fp_projects to anon;`;
 
   window.addEventListener('pointerup', e => {
     if(held?.resize?.id===e.pointerId)return finishResize(e);
-    if(roomDrag){roomDrag=null;render();if(held&&!held.preview)toast('请把房间完整放在场地范围内');return;}
+    if(ui.doorDrag?.pointerId===e.pointerId){finishDoorDrag();return;}
+    if(roomDrag){
+      roomDrag=null;
+      if(held){install();render();return;}
+      render();return;
+    }
     if (ui.openingDrag?.id===e.pointerId) return finishOpeningEdit(e);
     if (ui.obstacleDrag?.id===e.pointerId) return finishObstacleEdit(e);
     if (ui.pillarLasso?.id===e.pointerId) { finishPillarLasso(e); return; }
@@ -4054,6 +4252,8 @@ grant select on public.fp_projects to anon;`;
   window.addEventListener('keydown', e => {
     if(!desk.hidden||editor.open||$('verifyWriter').open)return;
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('savePlan').click();return;}
+    if(ui.doorDrag&&e.key==='Escape'){finishDoorDrag();return;}
+    if(ui.addDoorMark&&e.key==='Escape'){ui.addDoorMark=null;renderBar();render();return;}
     if(held&&e.key==='Escape'){held=null;roomDrag=null;renderLib();render();return;}
     if(held&&e.key.toLowerCase()==='r'&&held.s.r.rotate){pickup(held.s.r,(held.s.turn+1)%4);return;}
     if(brushing() && wand.strokes.length) {
@@ -4088,6 +4288,8 @@ grant select on public.fp_projects to anon;`;
   });
   // 指针在窗口外松开 / 手势被打断时，别把预览和拖拽状态留在画布上
   const dropInteract = () => {
+    if(ui.doorDrag){const d=ui.doorDrag;ui.doorDrag=null;if(d.started)refresh();}
+    if(ui.addDoorMark){ui.addDoorMark=null;renderBar();render();}
     if(held?.resize){
       held.s=held.resize.start;held.preview=held.resize.valid;held.conflict=null;held.resize=null;
       renderLib();render();
@@ -4192,6 +4394,7 @@ grant select on public.fp_projects to anon;`;
 
   // ---------- 选中后的浮动工具 ----------
   function placeFloat() {
+    if(ui.doorDrag||ui.addDoorMark){floatEl.classList.remove('show');return;}
     const b = ui.selected && model.blocks.find(x => x.id === ui.selected);
     function pop(x,y,items){
       const [left,top]=toScreen(x*BASE,y*BASE);
@@ -4206,7 +4409,7 @@ grant select on public.fp_projects to anon;`;
     }
     if(held&&held.preview!==null&&!held.resize&&!roomDrag){
       const s=held.s;
-      return pop(s.x+s.w/2,s.y,[['旋转',()=>s.r.rotate?$('turnRoom').click():toast('该房间禁止旋转')],['确认安装',install],['取消',()=>$('dropRoom').click()]]);
+      return pop(s.x+s.w/2,s.y,[['旋转',()=>s.r.rotate?$('turnRoom').click():toast('该房间禁止旋转')],['取消',()=>$('dropRoom').click()]]);
     }
     if(ui.obstacleDraft&&!ui.obstacleDrag&&ui.obstacleDraft[ui.obstacleIndex]){
       const box=C.bboxOf(ui.obstacleDraft[ui.obstacleIndex].cells);
@@ -4224,8 +4427,10 @@ grant select on public.fp_projects to anon;`;
       };
       return pop((bb.x0+bb.x1)/2,bb.y0,[
         ['移动',()=>pickup(b.rule,b.turn)],
-        ['旋转',()=>b.rule.rotate?pickup(b.rule,(b.turn+1)%4):toast('该房间禁止旋转')],
-        ['拉伸',()=>{if(b.rule.sizeMode!=='flex')return toast('固定尺寸，请在产品编辑中改为可调尺寸');pickup(b.rule,b.turn);toast('拖动白色手柄，再确认安装');}],
+        ['加入口',()=>startAddDoor(b,'entry')],
+        ['加出口',()=>startAddDoor(b,'exit')],
+        ['旋转',()=>rotateSelected()],
+        ['拉伸',()=>{if(b.rule.sizeMode!=='flex')return toast('固定尺寸，请在产品编辑中改为可调尺寸');pickup(b.rule,b.turn);toast('拖动白色手柄，松开自动安装');}],
         ['倒角',corner],['编辑',()=>editProduct(model.product)],
         ['取下',()=>{snap();model.blocks=model.blocks.filter(v=>v!==b);ui.selected=null;refresh();}]
       ]);
@@ -4253,7 +4458,7 @@ grant select on public.fp_projects to anon;`;
 
   function rotateSelected() {
     const b = model.blocks.find(x => x.id === ui.selected); if (!b) return;
-    if(b.rule)return b.rule.rotate?pickup(b.rule,(b.turn+1)%4):toast('该房间禁止旋转');
+    if(b.rule)return b.rule.rotate?pickup(b.rule,(b.turn+1)%4,undefined,true):toast('该房间禁止旋转');
     const cells = C.rotateCells(b.cells);
     const chk = C.canPlace(cells, model, b.id);
     if (!chk.ok) return toast(chk.reason);
