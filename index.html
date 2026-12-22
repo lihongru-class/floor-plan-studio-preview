@@ -205,10 +205,43 @@ body:not([data-phase="4"]) .demoActions{display:none}
 <form method="dialog" autocomplete="off"><b>GitHub 协作者验证</b><p>请输入仅限 floor-plan-studio 仓库、具有 Contents 读写权限的访问令牌。令牌仅发给 GitHub，用完即清除。</p>
 <input type="password" id="writerKey" autocomplete="off" aria-label="GitHub 访问令牌" style="width:100%;padding:10px;margin-bottom:16px" required>
 <button class="btn main" value="ok">确认发布</button> <button class="btn" value="cancel" formnovalidate>取消</button></form></dialog>
+<dialog id="cloudDialog" style="border:none;border-radius:16px;padding:24px;width:min(560px,calc(100vw - 28px));max-height:88vh;overflow:auto;line-height:1.65">
+  <h3 style="margin:0 0 4px">☁ 云同步设置</h3>
+  <p id="cloudHint" style="margin:8px 0 14px;color:#4e5969"></p>
+  <form id="cloudForm" autocomplete="off">
+    <label style="display:block;margin:10px 0">Supabase Project URL
+      <input id="cloudUrl" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px" placeholder="https://xxxx.supabase.co"></label>
+    <label style="display:block;margin:10px 0">公开 API Key（Publishable key / anon public key）
+      <input id="cloudKey" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px" placeholder="sb_publishable_… 或 anon key"></label>
+    <label style="display:block;margin:10px 0">云同步登录邮箱
+      <input id="cloudEmail" type="email" autocomplete="username" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px"></label>
+    <label style="display:block;margin:10px 0">登录密码
+      <input id="cloudPassword" type="password" autocomplete="current-password" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px"></label>
+    <div id="cloudMessage" role="status" style="min-height:24px;color:#10665b"></div>
+    <footer style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn" id="cloudClose">关闭</button>
+      <button type="button" class="btn" id="cloudSignOut">退出云同步</button>
+      <button type="submit" class="btn main" id="cloudSaveBtn">保存并登录</button>
+    </footer>
+  </form>
+  <details style="margin-top:15px;border-top:1px solid #e5eaed;padding-top:10px">
+    <summary style="cursor:pointer;font-weight:600">首次接入：查看建表 SQL 和操作步骤</summary>
+    <ol style="padding-left:20px;color:#4e5969;font-size:13px">
+      <li>在 supabase.com 新建一个项目（区域可选新加坡或东京）。</li>
+      <li>打开 SQL Editor，把下面的 SQL 全部粘贴进去执行一次。</li>
+      <li>打开 Authentication → Users → Add user，手动创建邮箱账号和密码，并勾选 Auto Confirm User。</li>
+      <li>到 Project Settings → API Keys 复制 Project URL 和 Publishable key（旧版 anon public key 也可以），填到上面并登录。</li>
+    </ol>
+    <p style="margin:6px 0;font-size:13px"><a href="CLOUD_SYNC_SETUP.md" target="_blank" rel="noopener">打开完整接入说明</a> · <a href="supabase-setup.sql" target="_blank" rel="noopener">查看 SQL 文件</a></p>
+    <button type="button" class="btn sm" id="cloudCopySql">复制建表 SQL</button>
+    <pre id="cloudSql" style="white-space:pre-wrap;word-break:break-word;background:#f4f7f8;padding:10px;border-radius:8px;font-size:11px;line-height:1.5"></pre>
+  </details>
+</dialog>
 <section id="desk">
 <b style="letter-spacing:2px;color:#10665b">▦　平面分析工作室</b>
 <h1>我的项目</h1>
-<button class="btn main" id="createPlan">＋ 新建项目</button>　<button class="btn" id="importPlan">导入 JSON</button>
+<button class="btn main" id="createPlan">＋ 新建项目</button>　<button class="btn" id="importPlan">导入 JSON</button>　<button class="btn" id="cloudOpenHome">☁ 云同步设置</button>
+<p id="cloudHomeState" role="status" style="margin:12px 0 0;color:#4e5969"></p>
 <h2>本机项目</h2><div class="shelf" id="mine"></div>
 <h2>共享项目　<button class="btn sm" id="syncPlans">刷新</button></h2>
 <p id="syncState" role="status"></p><div class="shelf" id="shared"></div>
@@ -217,7 +250,7 @@ body:not([data-phase="4"]) .demoActions{display:none}
 
 <main>
   <aside id="workspaceTools">
-    <header><button id="projectName" title="点击改名"></button><button class="btn" id="homePlans">‹ 首页</button><button class="btn" id="newPlan">新建</button><button class="btn" id="savePlan">保存</button><button class="btn" id="publishPlan">发布</button><button class="btn ghost sm" id="btnUndo">撤销</button><small id="saveState" role="status"></small></header>
+    <header><button id="projectName" title="点击改名"></button><button class="btn" id="homePlans">‹ 首页</button><button class="btn" id="newPlan">新建</button><button class="btn" id="savePlan">保存</button><button class="btn" id="publishPlan">发布</button><button class="btn ghost sm" id="cloudOpen">☁ 云同步</button><button class="btn ghost sm" id="btnUndo">撤销</button><small id="saveState" role="status"></small><small id="cloudState" role="status"></small></header>
     <nav id="steps" role="tablist" aria-label="工作步骤">
   <button class="step" data-step="1"><i>1</i>放底图</button>
   <button class="step" data-step="2"><i>2</i>对尺寸</button>
@@ -1239,6 +1272,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     state.textContent='正在保存…';
     try{
       await records('put',{...active,model});
+      cloudAfterLocalSave(active.id);
       if(seq===revision)state.textContent='本机已保存';
       return true;
     }catch{
@@ -1248,7 +1282,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
   function title(){
     $('projectName').textContent=(model.name||'未命名项目')+'  ✎';
-    $('publishPlan').textContent=active?.remote?'更新共享':'发布';
+    $('publishPlan').textContent=active?.shared?'取消共享':cloudLoggedIn()?'共享到云端':active?.remote?'更新共享':'发布';
   }
   function openPlan(row){
     if(!db)return alert("数据库尚未就绪");
@@ -1299,22 +1333,44 @@ if (typeof window !== 'undefined') window.Core = Core;
     loadingShelf=true;
     const info=$('syncState');info.textContent='正在同步…';
     try{
-      const res=await fetch(endpoint+'?ref='+branch,{cache:'no-store'});
-      if(!res.ok)throw Error();
-      const files=(await res.json()).filter(f=>/^[a-f0-9-]{36}\.plan$/.test(f.name));
-      const rows=await Promise.allSettled(files.map(async f=>{
-        if(!cache.has(f.sha)){
-          const response=await fetch('https://api.github.com/repos/lihongru-class/floor-plan-studio/git/blobs/'+f.sha,{headers:{Accept:'application/vnd.github.raw+json'}});
-          if(!response.ok)throw Error();
-          const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
-          cache.set(f.sha,{model:data.model,time:data.time,remote:f.name.slice(0,-5),sha:f.sha});
-        }
-        return cache.get(f.sha);
-      }));
+      let ghRows=[],ghError=false,ghCount=0;
+      try{
+        const res=await fetch(endpoint+'?ref='+branch,{cache:'no-store'});
+        if(!res.ok)throw Error();
+        const files=(await res.json()).filter(f=>/^[a-f0-9-]{36}\.plan$/.test(f.name));ghCount=files.length;
+        const rows=await Promise.allSettled(files.map(async f=>{
+          if(!cache.has(f.sha)){
+            const response=await fetch('https://api.github.com/repos/lihongru-class/floor-plan-studio/git/blobs/'+f.sha,{headers:{Accept:'application/vnd.github.raw+json'}});
+            if(!response.ok)throw Error();
+            const data=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+            cache.set(f.sha,{model:data.model,time:data.time,remote:f.name.slice(0,-5),sha:f.sha});
+          }
+          return cache.get(f.sha);
+        }));
+        ghRows=rows.filter(r=>r.status==='fulfilled').map(r=>r.value);
+        if(ghRows.length!==ghCount)ghError=true;
+      }catch(e){ghError=true;}
+      let cloudRows=[],cloudError='';
+      if(cloudConfigured()){
+        try{
+          const rows=await cloudRest('fp_projects?select=id,data,updated_at&is_shared=eq.true&order=updated_at.desc',{auth:false});
+          cloudRows=(rows||[]).filter(r=>r.data?.model).map(r=>({model:r.data.model,time:r.data.time||Date.parse(r.updated_at)||Date.now(),cloudSource:r.id,cloudShared:true}));
+        }catch(e){cloudError=e.message||String(e);}
+      }
       $('shared').replaceChildren();
-      const good=rows.filter(r=>r.status==='fulfilled').map(r=>r.value);
-      good.sort((a,b)=>b.time-a.time).forEach(r=>card(r,true));
-      info.textContent=good.length!==files.length?'部分项目同步失败，请稍后刷新':files.length?'已同步 · '+new Date().toLocaleTimeString():'还没有公开项目';
+      ghRows.sort((a,b)=>b.time-a.time).forEach(r=>card(r,true));
+      cloudRows.sort((a,b)=>b.time-a.time).forEach(r=>card(r,true));
+      if(!ghRows.length&&!cloudRows.length){
+        if(ghError&&cloudError)info.textContent='共享库暂时无法连接，请稍后刷新。';
+        else if(ghError)info.textContent='GitHub 共享库暂时无法连接'+(cloudConfigured()?' · 云端暂无共享项目':'');
+        else if(cloudError)info.textContent='云端共享暂时无法读取：'+cloudError;
+        else info.textContent='还没有公开项目';
+      }else{
+        const parts=[];
+        if(cloudRows.length)parts.push('云端 '+cloudRows.length+' 个');
+        if(ghRows.length)parts.push('GitHub '+ghRows.length+' 个');
+        info.textContent='已同步 · '+new Date().toLocaleTimeString()+' · '+parts.join(' · ')+(ghError?' · GitHub 部分未加载':'')+(cloudError?' · 云端读取失败':'');
+      }
     }catch{info.textContent='共享库暂时无法连接，请稍后刷新。本机项目仍可编辑。'}
     finally{loadingShelf=false;}
   }
@@ -1322,6 +1378,10 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(held||ui.entranceDraft||ui.obstacleDraft||wand.strokes.length||ui.pen.pts.length)return toast('请先确认或取消当前预览');
     if($('publishPlan').disabled)return;
     const row=active;
+    if(row?.shared||cloudLoggedIn()){
+      if(!cloudLoggedIn()){toast('请先登录云同步，再管理云端共享');openCloudDialog();return;}
+      return cloudToggleShare();
+    }
     if(!await save()||row!==active)return;
     if(!row||!confirm((row.remote?'更新共享原图':'公开发布此项目')+'？包括底图在内的全部项目内容将永久出现在公开 Git 历史中。'))return;
     const dialog=$('verifyWriter'),field=$('writerKey');
@@ -1349,6 +1409,47 @@ if (typeof window !== 'undefined') window.Core = Core;
   $('projectName').onclick=()=>{const v=prompt('项目名称',model.name);if(v?.trim()){model.name=v.trim().slice(0,80);title();save();render();}};
   $('syncPlans').onclick=syncPlans;
   $('importPlan').onclick=()=>$('fileJson').click();
+  $('cloudOpen').onclick=$('cloudOpenHome').onclick=openCloudDialog;
+  $('cloudClose').onclick=()=>$('cloudDialog').close();
+  $('cloudCopySql').onclick=async()=>{
+    try{await navigator.clipboard.writeText(CLOUD_SQL);toast('建表 SQL 已复制');}
+    catch(e){
+      const ta=document.createElement('textarea');ta.value=CLOUD_SQL;document.body.appendChild(ta);ta.select();
+      const ok=document.execCommand('copy');ta.remove();toast(ok?'建表 SQL 已复制':'复制失败，请手动选择 SQL');
+    }
+  };
+  $('cloudSignOut').onclick=async()=>{
+    if(!cloudLoggedIn()){cloudSetMessage('当前没有登录云同步',true);return;}
+    if(!confirm('退出云同步登录？本机项目和产品会保留。'))return;
+    await cloudLogout();cloudSetMessage('已退出云同步登录。');
+    if(!desk.hidden)syncPlans();
+  };
+  $('cloudForm').onsubmit=async e=>{
+    e.preventDefault();
+    const btn=$('cloudSaveBtn'),old=JSON.stringify(cloud.cfg);
+    try{
+      const next=cloudSaveCfg($('cloudUrl').value,$('cloudKey').value);
+      if(!next.url||!next.key)throw Error('请填写 Supabase Project URL 和公开 API Key');
+      if(old!==JSON.stringify(next)){
+        cloudSaveSession(null);cloud.dirtyProducts.clear();cloud.deletedProducts.clear();cloud.dirtyProjects.clear();cloud.lastSync=0;
+      }
+      const email=$('cloudEmail').value.trim(),password=$('cloudPassword').value;
+      if(email||password){
+        if(!email||!password)throw Error('请同时填写云同步邮箱和密码');
+        btn.disabled=true;cloudSetMessage('正在登录…');
+        await cloudSignIn(email,password);$('cloudPassword').value='';
+      }else if(!cloudLoggedIn())throw Error('请填写云同步邮箱和密码后登录');
+      cloudSetMessage('正在同步云端数据…');
+      const ok=await cloudFullSync();
+      if(!ok)throw Error(cloud.lastError||'云同步失败');
+      cloudRenderStatus('云同步已连接');
+      $('cloudDialog').close();title();
+      if(!desk.hidden)await home();else if(ui.step===4)renderLib();
+      toast('云同步已连接');
+    }catch(err){
+      cloudSetMessage(err.message||String(err),true);cloudRenderStatus();
+    }finally{btn.disabled=false;}
+  };
   window.addEventListener('pagehide',()=>save());
   document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else if(!desk.hidden)syncPlans();});
   setInterval(()=>{if(!document.hidden&&!desk.hidden)syncPlans();},180000);
@@ -1361,6 +1462,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       if(localStorage.getItem(LS_PROJECT)&&!await records('get','legacy')){
         model.name||='原有项目';await records('put',{id:'legacy',model,time:Date.now()});
       }
+      await cloudResume();
       await home();
     };
   }
@@ -1931,6 +2033,282 @@ if (typeof window !== 'undefined') window.Core = Core;
   // 只有从未保存过产品库的首次使用才加入示例产品；用户删掉示例产品后不再自动恢复。
   if(savedProductText===null)products.push(sampleProduct);
   let editing, held=null, roomDrag=null;
+
+  // ---------- 云同步（Supabase REST） ----------
+  const CLOUD_CFG_KEY='pab.cloud.v1', CLOUD_SESSION_KEY='pab.cloud.session.v1', CLOUD_TOMB_KEY='pab.cloud.product-tombstones.v1';
+  const CLOUD_SQL=`create table if not exists public.fp_products (
+  id text primary key,
+  name text not null default '',
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+create table if not exists public.fp_projects (
+  id text primary key,
+  data jsonb not null,
+  is_shared boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+alter table public.fp_products enable row level security;
+alter table public.fp_projects enable row level security;
+drop policy if exists fp_products_team on public.fp_products;
+drop policy if exists fp_projects_team on public.fp_projects;
+drop policy if exists fp_projects_shared_read on public.fp_projects;
+create policy fp_products_team on public.fp_products for all to authenticated using (true) with check (true);
+create policy fp_projects_team on public.fp_projects for all to authenticated using (true) with check (true);
+create policy fp_projects_shared_read on public.fp_projects for select to anon, authenticated using (is_shared = true);
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.fp_products to authenticated;
+grant select, insert, update, delete on public.fp_projects to authenticated;
+grant select on public.fp_projects to anon;`;
+  const cloud={cfg:{url:'',key:''},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
+  let cloudSyncing=false;
+  function cloudLoadCfg(){
+    try{const c=JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null');if(c&&c.url&&c.key)cloud.cfg={url:String(c.url).replace(/\/+$/,''),key:String(c.key)};}catch(e){}
+    try{const s=JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY)||'null');if(s&&s.access_token)cloud.session=s;}catch(e){}
+  }
+  cloudLoadCfg();
+  function cloudConfigured(){return !!(cloud.cfg.url&&cloud.cfg.key);}
+  function cloudLoggedIn(){return cloudConfigured()&&!!cloud.session?.access_token;}
+  function cloudSaveSession(session){
+    cloud.session=session;
+    try{if(session)localStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(session));else localStorage.removeItem(CLOUD_SESSION_KEY);}catch(e){}
+  }
+  function cloudSaveCfg(url,key){
+    let u=String(url||'').trim().replace(/\/+$/,'');
+    if(u&&!/^https?:\/\//i.test(u))u='https://'+u;
+    cloud.cfg={url:u,key:String(key||'').trim()};
+    try{localStorage.setItem(CLOUD_CFG_KEY,JSON.stringify(cloud.cfg));}catch(e){}
+    return cloud.cfg;
+  }
+  function cloudTombstones(){try{const t=JSON.parse(localStorage.getItem(CLOUD_TOMB_KEY)||'{}');return t&&typeof t==='object'?t:{};}catch(e){return {};}}
+  function cloudSaveTombstones(t){try{localStorage.setItem(CLOUD_TOMB_KEY,JSON.stringify(t));}catch(e){}}
+  function cloudAddTombstone(id,time=Date.now()){const t=cloudTombstones();t[id]=time;cloudSaveTombstones(t);}
+  function cloudClearTombstone(id){const t=cloudTombstones();if(id in t){delete t[id];cloudSaveTombstones(t);}}
+  function cloudSetMessage(msg,error=false){
+    const el=$('cloudMessage');if(!el)return;
+    el.textContent=msg||'';el.style.color=error?'#c22926':'#10665b';
+  }
+  function cloudRenderStatus(message,error=false){
+    let label='未配置';
+    if(cloudConfigured()){
+      if(cloudLoggedIn()){
+        if(cloud.flushing||cloudSyncing)label='保存中…';
+        else if(cloud.lastError)label='同步失败';
+        else label=cloud.lastSync?'已同步 '+new Date(cloud.lastSync).toLocaleTimeString():'已登录';
+      }else label='待登录';
+    }
+    const state=$('cloudState');if(state)state.textContent='云同步：'+label;
+    const open=$('cloudOpen');if(open)open.textContent=cloudLoggedIn()?'☁ 云端已连接':'☁ 云同步';
+    const home=$('cloudHomeState');
+    if(home)home.textContent=!cloudConfigured()?'云同步未配置：创建产品、项目存档和共享项目不会上传云端。':
+      !cloudLoggedIn()?'云同步已配置，请打开「☁ 云同步设置」登录。':
+      cloud.lastError?'云同步失败：'+cloud.lastError:
+      '云同步已连接'+(cloud.session?.user?.email?' · '+cloud.session.user.email:'')+(cloud.lastSync?' · 最近同步 '+new Date(cloud.lastSync).toLocaleTimeString():'');
+    if(message)cloudSetMessage(message,error);
+  }
+  async function cloudAuthRequest(path,options={}){
+    if(!cloudConfigured())throw Error('请先填写 Supabase Project URL 和公开 API Key');
+    const headers={apikey:cloud.cfg.key,'Content-Type':'application/json'};
+    // 新版 sb_publishable_ 不是 JWT，Auth 接口只通过 apikey 头传递；旧 anon key 继续兼容。
+    if(/^eyJ/.test(cloud.cfg.key))headers.Authorization='Bearer '+cloud.cfg.key;
+    const res=await fetch(cloud.cfg.url+'/auth/v1/'+path,{...options,headers:{...headers,...(options.headers||{})}});
+    const text=await res.text();let data=null;try{data=text?JSON.parse(text):null;}catch(e){}
+    if(!res.ok){
+      let msg=data?.error_description||data?.msg||data?.message||data?.error||('登录服务错误 '+res.status);
+      if(/invalid login credentials/i.test(msg))msg='邮箱或密码不正确';
+      if(/email not confirmed/i.test(msg))msg='邮箱尚未确认，请在 Supabase 用户管理中确认该账号';
+      throw Error(msg);
+    }
+    return data;
+  }
+  async function cloudSignIn(email,password){
+    const data=await cloudAuthRequest('token?grant_type=password',{method:'POST',body:JSON.stringify({email,password})});
+    if(!data?.access_token)throw Error('登录成功但没有返回会话，请检查 Supabase Auth 设置');
+    cloudSaveSession({access_token:data.access_token,refresh_token:data.refresh_token||'',expires_at:data.expires_at||Math.floor(Date.now()/1000)+(data.expires_in||3600),user:data.user?{id:data.user.id,email:data.user.email}:null});
+    return cloud.session;
+  }
+  async function cloudRefreshSession(){
+    if(!cloud.session?.refresh_token)throw Error('云同步登录已过期，请重新登录');
+    try{
+      const data=await cloudAuthRequest('token?grant_type=refresh_token',{method:'POST',body:JSON.stringify({refresh_token:cloud.session.refresh_token})});
+      if(!data?.access_token)throw Error('refresh failed');
+      cloudSaveSession({...cloud.session,access_token:data.access_token,refresh_token:data.refresh_token||cloud.session.refresh_token,expires_at:data.expires_at||Math.floor(Date.now()/1000)+(data.expires_in||3600),user:data.user?{id:data.user.id,email:data.user.email}:cloud.session.user});
+    }catch(e){cloudSaveSession(null);throw Error('云同步登录已过期，请重新登录');}
+  }
+  async function cloudEnsureSession(){
+    if(!cloudLoggedIn())throw Error('请先登录云同步');
+    if(cloud.session.expires_at&&cloud.session.expires_at*1000<Date.now()+60000)await cloudRefreshSession();
+    return cloud.session;
+  }
+  async function cloudRest(path,options={}){
+    if(!cloudConfigured())throw Error('尚未配置云同步');
+    const auth=options.auth!==false;
+    let token=cloud.cfg.key;
+    if(auth){await cloudEnsureSession();token=cloud.session.access_token;}
+    const doFetch=()=>fetch(cloud.cfg.url+'/rest/v1/'+path,{method:options.method||'GET',headers:{apikey:cloud.cfg.key,Authorization:'Bearer '+token,'Content-Type':'application/json',...(options.prefer?{Prefer:options.prefer}:{})},body:options.body===undefined?undefined:JSON.stringify(options.body)});
+    let res=await doFetch();
+    if(res.status===401&&auth){await cloudRefreshSession();token=cloud.session.access_token;res=await doFetch();}
+    if(!res.ok){
+      let text=await res.text(),msg=text;
+      try{const j=JSON.parse(text);msg=j.message||j.hint||j.details||text;}catch(e){}
+      throw Error('云端 '+res.status+'：'+String(msg).slice(0,180));
+    }
+    if(res.status===204)return null;
+    const text=await res.text();if(!text)return null;
+    try{return JSON.parse(text);}catch(e){return text;}
+  }
+  async function cloudLogout(){
+    if(cloud.session?.access_token){
+      try{await fetch(cloud.cfg.url+'/auth/v1/logout',{method:'POST',headers:{apikey:cloud.cfg.key,Authorization:'Bearer '+cloud.session.access_token}});}catch(e){}
+    }
+    cloudSaveSession(null);
+    cloud.dirtyProducts.clear();cloud.deletedProducts.clear();cloud.dirtyProjects.clear();
+    clearTimeout(cloud.timer);cloud.timer=null;
+    cloud.lastError='';cloud.lastSync=0;
+    cloudRenderStatus();title();
+  }
+  function cloudSchedule(delay=600){
+    if(!cloudLoggedIn())return;
+    clearTimeout(cloud.timer);
+    cloud.timer=setTimeout(()=>{cloud.timer=null;cloudFlushNow();},delay);
+  }
+  function cloudAfterLocalSave(id){
+    if(!id||!cloudLoggedIn())return;
+    cloud.dirtyProjects.add(id);cloudSchedule(650);
+  }
+  function cloudQueueProductSave(id){
+    cloudClearTombstone(id);
+    if(!cloudLoggedIn())return;
+    cloud.dirtyProducts.add(id);cloud.deletedProducts.delete(id);cloudSchedule(350);
+  }
+  function cloudDeleteProduct(id){
+    cloudAddTombstone(id,Date.now());
+    cloud.dirtyProducts.delete(id);
+    if(!cloudLoggedIn())return;
+    cloud.deletedProducts.add(id);cloudSchedule(350);
+  }
+  async function cloudUpsertProject(row){
+    await cloudRest('fp_projects?on_conflict=id',{method:'POST',body:{id:row.id,is_shared:!!row.shared,data:{model:row.model,time:row.time||Date.now()},updated_at:new Date().toISOString()},prefer:'resolution=merge-duplicates,return=minimal'});
+  }
+  async function cloudFlushNow(){
+    if(!cloudLoggedIn())return false;
+    if(cloud.flushing){cloud.again=true;await cloud.flushPromise;return !cloud.lastError;}
+    cloud.flushing=true;cloud.again=false;cloud.lastError='';
+    cloudRenderStatus();
+    cloud.flushPromise=(async()=>{
+      try{
+        await cloudEnsureSession();
+        for(const id of [...cloud.deletedProducts]){
+          await cloudRest('fp_products?id=eq.'+encodeURIComponent(id),{method:'DELETE'});
+          cloud.deletedProducts.delete(id);
+        }
+        let changedLocal=false;
+        for(const id of [...cloud.dirtyProducts]){
+          const p=products.find(x=>x.id===id);if(!p){cloud.dirtyProducts.delete(id);continue;}
+          if(!p.updatedAt){p.updatedAt=Date.now();changedLocal=true;}
+          await cloudRest('fp_products?on_conflict=id',{method:'POST',body:{id:p.id,name:p.name||'',data:p,updated_at:new Date().toISOString()},prefer:'resolution=merge-duplicates,return=minimal'});
+          cloud.dirtyProducts.delete(id);
+        }
+        if(changedLocal)try{localStorage.setItem(productKey,JSON.stringify(products));}catch(e){}
+        for(const id of [...cloud.dirtyProjects]){
+          const row=await records('get',id);
+          if(!row||!row.model){cloud.dirtyProjects.delete(id);continue;}
+          await cloudUpsertProject(row);cloud.dirtyProjects.delete(id);
+        }
+        cloud.lastSync=Date.now();cloud.lastError='';
+      }catch(err){cloud.lastError=err.message||String(err);}
+    })();
+    await cloud.flushPromise;cloud.flushPromise=null;cloud.flushing=false;
+    cloudRenderStatus();
+    if(cloud.again){cloud.again=false;return await cloudFlushNow();}
+    return !cloud.lastError;
+  }
+  async function cloudMergeProducts(rows){
+    const tombstones=cloudTombstones();
+    const freshLocal=localStorage.getItem(productKey)===null;
+    let merged=new Map(products.map(p=>[p.id,{...p}]));
+    if(freshLocal&&rows.length)merged=new Map();
+    const cloudTimes=new Map();
+    for(const row of rows){
+      const p=row.data;if(!p||!p.id)continue;
+      const ct=Date.parse(row.updated_at)||0;cloudTimes.set(row.id,ct);
+      if(tombstones[row.id]&&tombstones[row.id]>=ct){cloud.deletedProducts.add(row.id);continue;}
+      if(tombstones[row.id]){delete tombstones[row.id];cloudSaveTombstones(tombstones);}
+      const local=merged.get(row.id);
+      if(!local||(local.updatedAt||0)<ct)merged.set(row.id,{...p,updatedAt:ct});
+      else if((local.updatedAt||0)>ct)cloud.dirtyProducts.add(local.id);
+    }
+    for(const p of merged.values()){
+      const ct=cloudTimes.get(p.id);
+      if(ct===undefined){if(!p.updatedAt)p.updatedAt=Date.now();cloud.dirtyProducts.add(p.id);}
+      else if((p.updatedAt||0)>ct)cloud.dirtyProducts.add(p.id);
+    }
+    products=[...merged.values()];
+    try{localStorage.setItem(productKey,JSON.stringify(products));}catch(e){}
+    if(ui.step===4)renderLib();
+  }
+  async function cloudMergeProjects(rows){
+    const localRows=await records('getAll'),byId=new Map(localRows.map(r=>[r.id,r])),remoteIds=new Set();
+    for(const row of rows){
+      const data=row.data;if(!data?.model)continue;
+      remoteIds.add(row.id);
+      const ct=Date.parse(row.updated_at)||0,local=byId.get(row.id);
+      if(!local||(local.time||0)<ct){
+        const next={...local,id:row.id,model:data.model,time:Math.max(data.time||0,ct),cloudShared:!!row.is_shared};
+        byId.set(row.id,next);await records('put',next);
+      }else if((local.time||0)>ct){
+        cloud.dirtyProjects.add(local.id);
+      }
+    }
+    for(const row of localRows)if(!remoteIds.has(row.id))cloud.dirtyProjects.add(row.id);
+  }
+  async function cloudFullSync(){
+    if(!cloudLoggedIn()||cloudSyncing)return false;
+    cloudSyncing=true;cloud.lastError='';cloudRenderStatus('正在同步云端产品与项目…');
+    let ok=false;
+    try{
+      await cloudEnsureSession();
+      const remoteProducts=await cloudRest('fp_products?select=id,data,updated_at&order=updated_at.asc');
+      await cloudMergeProducts(remoteProducts||[]);
+      const remoteProjects=await cloudRest('fp_projects?select=id,data,updated_at,is_shared&order=updated_at.asc');
+      await cloudMergeProjects(remoteProjects||[]);
+      if(cloud.dirtyProducts.size||cloud.deletedProducts.size||cloud.dirtyProjects.size)await cloudFlushNow();
+      else cloud.lastSync=Date.now();
+      ok=!cloud.lastError;
+      cloudRenderStatus(ok?'':cloud.lastError,!ok);
+    }catch(err){cloud.lastError=err.message||String(err);cloudRenderStatus('云同步失败：'+cloud.lastError,true);}
+    finally{cloudSyncing=false;cloudRenderStatus();if(ui.step===4)renderLib();}
+    return ok;
+  }
+  async function cloudResume(){
+    if(!cloudLoggedIn()){cloudRenderStatus();return;}
+    try{await cloudEnsureSession();await cloudFullSync();}
+    catch(err){cloud.lastError=err.message||String(err);cloudRenderStatus();}
+  }
+  async function cloudToggleShare(){
+    if(!cloudLoggedIn()){toast('请先登录云同步');openCloudDialog();return;}
+    const row=active;if(!row)return;
+    const share=!row.shared;
+    if(!confirm(share?'共享此项目到云端？所有登录同一云端的人都能在「共享项目」中看到。':'取消云端共享？本机存档会保留。'))return;
+    row.shared=share;row.time=Date.now();title();await save();
+    try{
+      await cloudEnsureSession();
+      const fresh=(await records('get',row.id))||{...row,model};
+      await cloudUpsertProject(fresh);cloud.dirtyProjects.delete(row.id);
+      cloud.lastError='';cloud.lastSync=Date.now();cloudRenderStatus();
+      toast(share?'已共享到云端':'已取消云端共享');
+      if(!desk.hidden)syncPlans();
+    }catch(err){cloud.lastError=err.message||String(err);cloudRenderStatus('共享失败：'+cloud.lastError,true);toast('云端共享失败：'+cloud.lastError);}
+  }
+  function openCloudDialog(){
+    $('cloudUrl').value=cloud.cfg.url||'';
+    $('cloudKey').value=cloud.cfg.key||'';
+    $('cloudEmail').value=cloud.session?.user?.email||'';
+    $('cloudPassword').value='';
+    $('cloudSql').textContent=CLOUD_SQL;
+    cloudRenderStatus();
+    $('cloudDialog').showModal();
+  }
   // Keep indices 0–3 compatible with saved products. Both groups turn clockwise.
   const faces=['上侧','右侧','下侧','左侧','左上','右上','右下','左下'];
   const anchors=[[.5,0],[1,.5],[.5,1],[0,.5],[0,0],[1,0],[1,1],[0,1]];
@@ -2298,6 +2676,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const next=products.filter((_,i)=>i!==index);
     try{localStorage.setItem(productKey,JSON.stringify(next));}catch{return toast('产品删除失败：本机存储不可写');}
     products=next;
+    cloudDeleteProduct(item.id);
     if(inUse){
       snap();held=null;roomDrag=null;ui.selected=null;model.product=null;
       for(const b of model.blocks)if(b.rule){delete b.rule;delete b.turn;delete b.mirrored;}
@@ -2363,9 +2742,11 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       const isolated=disconnected(editing);
       if(isolated)return error('「'+isolated.name+'」所在的房间组合缺少出口，请将一个端口连接到公共区');
+      editing.updatedAt=Date.now();
       const next=[...products.filter(p=>p.id!==editing.id),editing];
       try{localStorage.setItem(productKey,JSON.stringify(next));}catch{return error('本机存储空间不足');}
       products=next; editor.close();
+      cloudQueueProductSave(editing.id);
       if(model.product?.id!==editing.id)return renderLib();
       // Keep installed geometry when editing connections or adding rooms.
       const compatible=model.blocks.filter(b=>b.rule).every(b=>{
@@ -4156,6 +4537,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   load();
   ui.paintColor = '#BAE1FF';
+  cloudRenderStatus();
   fit();
   setStep(1);initPlans();
 })();
