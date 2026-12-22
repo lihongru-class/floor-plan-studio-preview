@@ -1434,6 +1434,8 @@ if (typeof window !== 'undefined') window.Core = Core;
       const im = model.img, ax = im.ox, ay = im.oy, bx = im.ox + im.w * im.s, by = im.oy + im.h * im.s;
       if (ax < x0) x0 = ax; if (ay < y0) y0 = ay; if (bx > x1) x1 = bx; if (by > y1) y1 = by;
     }
+    // 场地名称上移 1 米后仍留在视口和导出画布内。
+    if (model.boundary.length) y0 = Math.min(y0, cellsBox(model.boundary).y0 * BASE - SITE_LABEL_RESERVE);
     return x0 > x1 ? null : { x0, y0, x1, y1 };
   }
   function fit() {
@@ -1449,6 +1451,23 @@ if (typeof window !== 'undefined') window.Core = Core;
     const bb = annoBBox(); const W = stage.clientWidth || 1200, H = stage.clientHeight || 800;
     if (!bb) return 0.05;
     return Math.min(W / (bb.x1 - bb.x0 + 1), H / (bb.y1 - bb.y0 + 1)) * 0.82;
+  }
+  const SITE_LABEL_UP = 1000, SITE_LABEL_RESERVE = 1500;
+  let siteLabelMeasure = null, siteLabelWidthCache = { key: '', width: 0 };
+  function siteLabelTextWidth(text, font) {
+    const key = font + '\n' + text;
+    if (siteLabelWidthCache.key === key) return siteLabelWidthCache.width;
+    let width = 0;
+    try {
+      siteLabelMeasure ||= document.createElement('canvas').getContext('2d');
+      siteLabelMeasure.font = `700 ${font}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+      width = siteLabelMeasure.measureText(text).width;
+    } catch (err) {}
+    if (!(width > 0)) {
+      for (const ch of text) width += (ch.codePointAt(0) > 255 ? 1 : .62) * font;
+    }
+    siteLabelWidthCache = { key, width };
+    return width;
   }
 
   // 轮廓路径缓存：同一个 cells 数组（没改过）只算一次
@@ -1609,7 +1628,11 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(model.boundary.length){
       const b=cellsBox(model.boundary),label=(model.name||'未命名项目')+' · '+fmtArea(model.boundary)+' ㎡';
       const font=Math.min(17*u,box.w*.85/label.length);
-      s+='<text data-site="1" x="'+b.x0*g+'" y="'+(b.y0*g-12*u)+'" font-size="'+font+'" font-weight="700" fill="#163c37" stroke="white" stroke-width="'+3*u+'" paint-order="stroke">'+esc(label)+'</text>';
+      const textX=b.x0*g,textY=b.y0*g-SITE_LABEL_UP-12*u;
+      const textW=Math.max(font,siteLabelTextWidth(label,font));
+      const padX=8*u,padY=5*u,bgW=textW+padX*2,bgH=font*1.28+padY*2;
+      s+=`<rect data-site-label-bg="1" x="${textX-padX}" y="${textY-font*1.02-padY}" width="${bgW}" height="${bgH}" rx="${Math.max(3*u,font*.18)}" fill="#ffffff" fill-opacity="1"/>`;
+      s+=`<text data-site="1" x="${textX}" y="${textY}" font-size="${font}" font-weight="700" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" fill="#163c37" stroke="white" stroke-width="${3*u}" paint-order="stroke">${esc(label)}</text>`;
     }
     return s;
   }
