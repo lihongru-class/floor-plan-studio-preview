@@ -1233,6 +1233,8 @@ if (typeof window !== 'undefined') window.Core = Core;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
   let renderMemo = null;
+  // 门标的最优落点只在布局最终确定后计算，平移、缩放和拖动途中直接复用上一份结果。
+  let doorMarksCache = new Map();
   let roomOccupiedCache = null;
   let boundarySnapCache = null;
   const bboxCache = new WeakMap();
@@ -1312,6 +1314,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const {model:m,...meta}=row;
     active=meta;model=Object.assign(newModel(),migrateModel(m));imgCache=model.img?.src||null;
     normalizeDoorRecords();
+    doorMarksCache=new Map();
     cachedPublicArea=null;
     history=[];drag=stroke=panning=held=roomDrag=null;
     discardEntranceReview();discardObstacleDraft();resetBrush();hideFloat();
@@ -1776,7 +1779,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   function render() {
     const previousMemo=renderMemo;
-    renderMemo={shapes:null,byId:null,marks:new Map()};
+    renderMemo={shapes:null,byId:null,marks:doorMarksCache};
     try {
       const box = vb();
       svg.setAttribute('viewBox', box.x + ' ' + box.y + ' ' + box.w + ' ' + box.h);
@@ -2636,6 +2639,16 @@ grant select on public.fp_projects to anon;`;
     const marks=optimalDoorMarks(s,key);
     renderMemo.marks.set(cacheKey,marks);
     return marks;
+  }
+  function invalidateDoorMarksFor(id,key){
+    doorMarksCache.delete(id+'|'+key);
+    for(const pair of edgesOf(model.product))for(let i=0;i<2;i++){
+      const endpoint=pair[i];
+      if(endpoint[0]===id&&endpoint[1]===key){
+        const other=pair[1-i];
+        doorMarksCache.delete(other[0]+'|'+other[1]);
+      }
+    }
   }
   // 连通的几何范围来自产品规则；门标可以在此基础上自动优化或手动移动。
   function bands(s,key){
@@ -3536,6 +3549,7 @@ grant select on public.fp_projects to anon;`;
     const spot=closestDoorSpot(s,allowedBandsForMark(s,d.key,d.index),wx/BASE,wy/BASE);
     if(!spot)return;
     b.doors[d.key][d.index]=spot.mark;
+    invalidateDoorMarksFor(d.id,d.key);
     render();
   }
   function finishDoorDrag(){
@@ -3684,6 +3698,7 @@ grant select on public.fp_projects to anon;`;
 
   // ---------- 规则检查 ----------
   function check() {
+    doorMarksCache=new Map();
     ui.issues=C.validate(model);
     publicArea(true);
     installedLinks=model.product?planLinks(model.product,placed(),routeMask()):[];
