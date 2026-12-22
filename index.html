@@ -2061,10 +2061,14 @@ grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.fp_products to authenticated;
 grant select, insert, update, delete on public.fp_projects to authenticated;
 grant select on public.fp_projects to anon;`;
-  const cloud={cfg:{url:'',key:''},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
+  const CLOUD_DEFAULT={url:'https://ophkjagdbmsopendyegw.supabase.co',key:'sb_publishable_5IljgJenj90BP3qZtOspVg_P1eM7xQD'};
+  const cloud={cfg:{...CLOUD_DEFAULT},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
   let cloudSyncing=false;
   function cloudLoadCfg(){
-    try{const c=JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null');if(c&&c.url&&c.key)cloud.cfg={url:cloudNormalizeUrl(c.url),key:String(c.key)};}catch(e){}
+    try{
+      const c=JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null');
+      cloud.cfg=c&&c.url&&c.key?{url:cloudNormalizeUrl(c.url),key:String(c.key)}:{...CLOUD_DEFAULT};
+    }catch(e){cloud.cfg={...CLOUD_DEFAULT};}
     try{const s=JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY)||'null');if(s&&s.access_token)cloud.session=s;}catch(e){}
   }
   cloudLoadCfg();
