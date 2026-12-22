@@ -560,11 +560,20 @@ const Core = (() => {
     const issues = [];
     const bset = cellSet(model.boundary), hasB = model.boundary.length > 0;
     const occ = occupancy(model, null);
-    const seen = new Map();
+    const seen = new Map(),overlapPairs = new Map();
     for (const b of model.blocks) for (const [x, y] of b.cells) {
       const k = key(x, y);
-      if (seen.has(k)) issues.push({ type: 'overlap', cells: [[x, y]], message: '「' + b.name + '」和别的房间重叠了' });
-      seen.set(k, b.id);
+      if (seen.has(k)) {
+        const otherId = seen.get(k);
+        if(otherId===b.id)continue;
+        const pk = otherId + '|' + b.id;
+        if(!overlapPairs.has(pk))overlapPairs.set(pk,{otherId,blockId:b.id,cells:[]});
+        overlapPairs.get(pk).cells.push([x,y]);
+      } else seen.set(k, b.id);
+    }
+    for (const it of overlapPairs.values()) {
+      const other=model.blocks.find(b=>b.id===it.otherId),b=model.blocks.find(x=>x.id===it.blockId);
+      issues.push({type:'overlap',cells:it.cells,blockId:it.blockId,blockIds:[it.otherId,it.blockId],message:'「'+(b?.name||'房间')+'」和「'+(other?.name||'房间')+'」重叠了'});
     }
     if (hasB) for (const b of model.blocks) {
       const out = b.cells.filter(([x, y]) => !bset.has(key(x, y)));
@@ -1170,7 +1179,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；选中房间后拖动即可移动。靠近边线会吸附，重叠会自动弹到最近边线相邻处；每间房只显示一个入口箭头和一个出口箭头，可拖动调整，缺失时可补加；相连的出口箭头对准入口箭头，贴边时会合并显示。',
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；选中房间后拖动即可移动。靠近边线会吸附，重叠会自动弹到最近边线相邻处；超出场地或压到障碍物也会先放下并标红提醒，修好后提醒会消失；每间房只显示一个入口箭头和一个出口箭头，可拖动调整，缺失时可补加；相连的出口箭头对准入口箭头，贴边时会合并显示。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。'
   };
 
@@ -1637,7 +1646,10 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     // 房间
     const badBlocks = new Set();
-    for (const it of ui.issues) if (it.blockId) badBlocks.add(it.blockId);
+    for (const it of ui.issues) {
+      if (it.blockId) badBlocks.add(it.blockId);
+      if (it.blockIds) for (const id of it.blockIds) badBlocks.add(id);
+    }
     for (const b of model.blocks) {
       if(!opts.noSel && held?.preview!==null && held?.s.r.id===b.id)continue;
       const d = pathOfCells(b.cells, b.rule?.corner?150:rad, b.rule?.corner||model.corner.mode);
@@ -1932,7 +1944,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 4) {
-      hint.textContent=ui.addDoorMark?'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。':'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动；重叠会自动弹到最近边线相邻处，未贴紧的连接会自动补通道。每间房一个入口／出口箭头，可沿允许位置拖动；缺入口或出口时可点击补加，相连的出口箭头对准入口箭头，贴边时合并显示。淡黄色为公共区。';
+      hint.textContent=ui.addDoorMark?'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。':'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动；重叠会自动弹到最近边线相邻处；仍有超出场地或压到障碍物等问题也会先放下并标红提醒，修好后提醒会消失；未贴紧的连接会自动补通道。每间房一个入口／出口箭头，可沿允许位置拖动；缺入口或出口时可点击补加，相连的出口箭头对准入口箭头，贴边时合并显示。淡黄色为公共区。';
       h='<button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>';
     } else if (s === 5) {
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
@@ -2596,7 +2608,7 @@ grant select on public.fp_projects to anon;`;
       if(best)return [best.mark];
     }
     if(targets.length)return defaultDoorMarks(s,key);
-    const isTerminal=key==='exit'||(key==='entry'&&!!s.r.publicEntry);
+    const isTerminal=(key==='exit'&&s.r.publicExit!==false)||(key==='entry'&&!!s.r.publicEntry);
     if(!isTerminal)return defaultDoorMarks(s,key);
     const inside=cellsSet(model.boundary),obstacles=cellsSet(model.obstacles||[]),occupied=roomCellSetAll();
     let best=null;
@@ -2791,7 +2803,7 @@ grant select on public.fp_projects to anon;`;
   }
   function blankRoom(i) {
     return {id:uid(), name:'房间 '+(i+1),w:3000,h:3000,color:['#9fd5d1','#aec7f0','#efb3a4','#c6b7e7'][i%4],
-      entry:3,exit:1,columns:false,rotate:true,mirror:false};
+      entry:3,exit:1,publicExit:true,columns:false,rotate:true,mirror:false};
   }
   const portNames={entry:'入口',exit:'出口'};
   // A single edge represents both selections. Older products stored the incoming room only.
@@ -2809,18 +2821,14 @@ grant select on public.fp_projects to anon;`;
       const s=rooms?.find(x=>x.r.id===r.id);
       const hasEntry=s?doorMarks(s,'entry').length>0:portDirs(r,'entry').length>0;
       const hasExit=s?doorMarks(s,'exit').length>0:portDirs(r,'exit').length>0;
-      if(hasExit&&!peer(links,r.id,'exit'))ends.push([r.id,'exit']);
+      if(hasExit&&r.publicExit!==false&&!peer(links,r.id,'exit'))ends.push([r.id,'exit']);
       if(r.publicEntry&&hasEntry&&!peer(links,r.id,'entry'))ends.push([r.id,'entry']);
     }
     return ends;
   }
   function disconnected(p){
-    const seen=new Set(terminalsOf(p).map(([id])=>id)),links=edgesOf(p);
-    for(const id of seen)for(const key of ['entry','exit']){
-      const other=peer(links,id,key);
-      if(other)seen.add(other[0]);
-    }
-    return p.rooms.find(r=>!seen.has(r.id)&&(portDirs(r,'entry').length||portDirs(r,'exit').length));
+    // 出口和入口都可以显式选择「不连接」；没有公共区末端的闭合组合也是有效方案。
+    return null;
   }
   function publicPlans(p,rooms,mask){
     return terminalsOf(p,rooms).map(([id,key])=>{
@@ -2843,11 +2851,12 @@ grant select on public.fp_projects to anon;`;
   }
   function syncLinks(){
     for(const select of editor.querySelectorAll('[data-link]')){
-      const id=editing.rooms[+select.dataset.roomIndex].id,key=select.dataset.link;
+      const index=+select.dataset.roomIndex,room=editing.rooms[index],id=room.id,key=select.dataset.link;
       const selected=peer(editing.links,id,key);
       select.replaceChildren();
-      if(key==='entry')select.add(new Option('不连接',''));
-      select.add(new Option('公共区','public',false,!selected&&(key==='exit'||editing.rooms[+select.dataset.roomIndex].publicEntry===true)));
+      select.add(new Option('不连接',''));
+      const isPublic=key==='entry'?room.publicEntry===true:room.publicExit!==false;
+      select.add(new Option('公共区','public',false,!selected&&isPublic));
       for(const [j,r] of editing.rooms.entries())if(r.id!==id){
         for(const k of ['exit','entry']){
           const used=peer(editing.links,r.id,k);
@@ -2859,10 +2868,12 @@ grant select on public.fp_projects to anon;`;
       }
       select.onchange=()=>{
         editing.links=editing.links.filter(pair=>!pair.some(([i,k])=>i===id&&k===key));
-        if(key==='entry')editing.rooms[+select.dataset.roomIndex].publicEntry=select.value==='public';
+        if(key==='entry')room.publicEntry=select.value==='public';
+        else room.publicExit=select.value==='public';
         if(select.value&&select.value!=='public'){
           const [j,k]=select.value.split(':');
           if(k==="entry")editing.rooms[j].publicEntry=false;
+          else if(k==="exit")editing.rooms[j].publicExit=false;
           editing.links.push([[id,key],[editing.rooms[j].id,k]]);
         }
         syncLinks();
@@ -3031,7 +3042,7 @@ grant select on public.fp_projects to anon;`;
     editor.innerHTML=`<form id="productForm" novalidate><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
       <label>产品名称 <input id="productName" required maxlength="60" placeholder="输入销售使用的产品名" value="${esc(editing.name)}"></label>
       <h3>必配房间 · ${editing.rooms.length} 间</h3>
-      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿色箭头是入口，橙色箭头是出口；每间房只显示一个入口箭头和一个出口箭头。入口和出口都可以勾选多个边或角作为允许位置，系统会根据房间摆放位置自动选择最优位置并给出箭头；相连房间的出口箭头会对准入口箭头，贴边直连时合并显示。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道；相连房间贴在一起时，允许开门的重叠墙面必须超过 1500 mm。</p>
+      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿色箭头是入口，橙色箭头是出口；每间房只显示一个入口箭头和一个出口箭头。入口和出口都可以勾选多个边或角作为允许位置，系统会根据房间摆放位置自动选择最优位置并给出箭头；相连房间的出口箭头会对准入口箭头，贴边直连时合并显示。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。每个入口和出口的「连接到」都可以选择「公共区」「不连接」或其他房间：未连接的出口默认通向公共区（即摆完房间后剩下的可用区域），也可以改成「不连接」；入口默认不连接，选「公共区」也会标为末端。未贴合时自动规划 1.5 米宽通道；相连房间贴在一起时，允许开门的重叠墙面必须超过 1500 mm。</p>
       <div id="roomRows">${editing.rooms.map((r,i)=>`<fieldset>
         <figure class="roomDiagram">${diagram(r)}</figure><section>
         <div><input aria-label="色块" data-key="color" type="color" value="${esc(r.color)}">
@@ -3471,18 +3482,10 @@ grant select on public.fp_projects to anon;`;
   }
   function install(){
     if(held?.resize)return false;
-    if(!held?.preview){toast('请先把房间完整放到场地范围内');render();return false;}
-    const conflict=roomPlacementConflict(held.s);
-    if(conflict){
-      held.conflict=conflict;
-      renderLib();render();
-      toast(conflict.message+'，已圈出问题，未安装');
-      return false;
-    }
-    const beforeCount=ui.issues.length;
+    if(!held)return false;
     snap();model.blocks=model.blocks.filter(b=>b.id!==held.s.r.id);
     model.blocks.push(materialize(held.s));ui.selected=held.s.r.id;held=null;refresh();
-    if(ui.issues.length>beforeCount)toast('已放上，但提醒：'+ui.issues[ui.issues.length-1].message);
+    if(ui.issues.length)toast('已放上，但提醒：'+ui.issues[ui.issues.length-1].message);
     return true;
   }
   function closestDoorSpot(s,bands,px,py){
@@ -3616,7 +3619,7 @@ grant select on public.fp_projects to anon;`;
       }).join('')}
       ${disconnected(p)?'<p class="bad">有房间组合缺少公共区末端，请编辑产品连接。</p>':''}
       <div id="linkStatus">${linkSummary(installedLinks)}</div>
-      ${held?`<p>${held.preview===null?'在场地内点一下或拖动摆放房间；':''}松开鼠标就会自动安装。只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附；与其他房间重叠时会自动弹到最近的房间边线相邻位置。安装时若发现不合适会圈出问题并提醒：避柱房间内部出现柱子（或任何房间压到障碍物）时不会安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，松开自动安装。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}</div>`:''}
+      ${held?`<p>${held.preview===null?'在场地内点一下或拖动摆放房间；':''}松开鼠标就会自动安装。只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附；与其他房间重叠时会自动弹到最近的房间边线相邻位置。即使仍有超出场地、压到柱子或障碍物等问题也会先放下并标红提醒；把房间修好后提醒会自动消失。${held.s.r.columns?'该房间可覆盖柱子，其他障碍物重叠时仍会提醒。':'避柱房间整根柱子落在内部时会提醒；柱子压边线或跨边线不提醒。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，松开自动安装。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}</div>`:''}
       <button class="btn wide" id="repack">重新自动排布</button>`:''}`;
     $('createProduct').onclick=()=>editProduct();
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
@@ -3687,7 +3690,13 @@ grant select on public.fp_projects to anon;`;
     if(model.product&&disconnected(model.product))ui.issues.push({cells:[],message:'有房间组合缺少公共区末端，请编辑产品连接'});
     for(const item of installedLinks)if(item.blocked)ui.issues.push({cells:[],message:linkLabel(item)+' · '+item.state});
   }
-  function refresh() { check(); save(); renderBar(); renderLib(); render(); }
+  function refresh() {
+    check();
+    if(!ui.issues.length&&toastEl.classList.contains('show')&&toastEl.textContent.startsWith('已放上，但提醒：')){
+      clearTimeout(toastTimer);toastEl.classList.remove('show');
+    }
+    save(); renderBar(); renderLib(); render();
+  }
 
   // 换网格：只改「吸附和画格子」的步长，图形坐标一格都不动
   function changeGrid(v) {
