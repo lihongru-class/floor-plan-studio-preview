@@ -2559,7 +2559,9 @@ grant select on public.fp_projects to anon;`;
     const others=placed(id),targetBands=[];
     for(const [tid,tkey] of targets){
       const other=others.find(o=>o.r.id===tid);
-      if(other)targetBands.push(...bands(other,tkey));
+      if(!other)continue;
+      const custom=other.doors&&other.doors[tkey];
+      targetBands.push(...(Array.isArray(custom)&&custom.length?custom.map(m=>markBand(other,m)):ruleBands(other,tkey)));
     }
     if(targetBands.length){
       let best=null;
@@ -2594,10 +2596,9 @@ grant select on public.fp_projects to anon;`;
     if(Array.isArray(custom))return custom;
     return s.installed?optimalDoorMarks(s,key):defaultDoorMarks(s,key);
   }
-  // 已摆放房间可以有自己的门标位置；没有自定义时使用规则给出的默认门位。
+  // 连通的几何范围来自产品规则；门标可以在此基础上自动优化或手动移动。
   function bands(s,key){
-    const custom=s.doors&&s.doors[key];
-    return Array.isArray(custom)?custom.map(m=>markBand(s,m)):ruleBands(s,key);
+    return ruleBands(s,key);
   }
   function rangeLines(s,key,scale,stroke){
     return ruleBands(s,key).filter(b=>b.hi>b.lo).map(b=>{
@@ -2885,6 +2886,8 @@ grant select on public.fp_projects to anon;`;
       if(!a||!b)return {pair,state:'待连接'};
       const point=joint(a,b,ak,bk);
       if(point)return {pair,state:'直连',point};
+      const face=facingOverlap(a,b,ak,bk);
+      if(face&&face.overlap<=MIN_DOOR_OVERLAP)return {pair,state:`相邻墙重叠需超过1500mm（当前${Math.max(0,Math.round(face.overlap*BASE))}mm）`,blocked:true,ends:[port(a,ak).slice(0,2),port(b,bk).slice(0,2)]};
       const path=mask&&routeBetween(a,ak,b,bk,mask,rooms);
       return {pair,state:path?'通道 1.5 m':'无法连通',path,blocked:!path,
         ends:[port(a,ak).slice(0,2),port(b,bk).slice(0,2)]};
@@ -2963,7 +2966,7 @@ grant select on public.fp_projects to anon;`;
     editor.innerHTML=`<form id="productForm" novalidate><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
       <label>产品名称 <input id="productName" required maxlength="60" placeholder="输入销售使用的产品名" value="${esc(editing.name)}"></label>
       <h3>必配房间 · ${editing.rooms.length} 间</h3>
-      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿点是入口，橙点是出口；入口和出口都可以勾选多个边或角，连接时会任选一个对得上的位置。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道。</p>
+      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿点是入口，橙点是出口；入口和出口都可以勾选多个边或角，连接时会任选一个对得上的位置。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道；相连房间贴在一起时，允许开门的重叠墙面必须超过 1500 mm。</p>
       <div id="roomRows">${editing.rooms.map((r,i)=>`<fieldset>
         <figure class="roomDiagram">${diagram(r)}</figure><section>
         <div><input aria-label="色块" data-key="color" type="color" value="${esc(r.color)}">
@@ -3169,18 +3172,25 @@ grant select on public.fp_projects to anon;`;
       return s;
     });
   }
-  function joint(a,b,ak,bk){
+  const MIN_DOOR_OVERLAP=1500/BASE;
+  function facingOverlap(a,b,ak,bk){
     const sharedX=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
     const sharedY=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
     if(!((sharedX===0&&sharedY>0)||(sharedY===0&&sharedX>0)))return null;
+    let best=null;
     for(const u of bands(a,ak))for(const v of bands(b,bk)){
       if((u.side+2)%4!==v.side||u.line!==v.line)continue;
       const lo=Math.max(u.lo,v.lo),hi=Math.min(u.hi,v.hi);
-      if(lo-hi>(u.lo===u.hi&&v.lo===v.hi?.5:0))continue;
-      const t=(lo+hi)/2;
-      return u.side%2?[u.line,t]:[t,u.line];
+      const overlap=hi-lo;
+      if(!best||overlap>best.overlap)best={overlap,lo,hi,side:u.side,line:u.line};
     }
-    return null;
+    return best;
+  }
+  function joint(a,b,ak,bk){
+    const face=facingOverlap(a,b,ak,bk);
+    if(!face||face.overlap<=MIN_DOOR_OVERLAP)return null;
+    const t=(face.lo+face.hi)/2;
+    return face.side%2?[face.line,t]:[t,face.line];
   }
   function linked(a,b){return !!joint(a,b,'exit','entry');}
   function overlaps(s,o){
