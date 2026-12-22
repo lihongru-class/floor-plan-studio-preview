@@ -194,6 +194,9 @@ body:not([data-phase="4"]) .demoActions{display:none}
 .tile strong{display:block;font-size:16px;margin:14px 4px 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile small{margin:4px}
 .tile svg{display:block;width:100%;height:150px;background:radial-gradient(#dae4df .9px,transparent 1px) 0 0/14px 14px #f7faf9;border-radius:9px}
+#desk .tileActions{display:flex;flex-wrap:wrap;gap:6px;margin:7px 4px 0}
+#desk .tileActions .btn{padding:4px 8px;font-size:12px;min-height:0}
+#desk .tileActions .btn.danger{color:#b42318}
 #desk button.main{background:#10665b;color:white;border:none;padding:13px 24px;font-size:16px;border-radius:12px}
 #workspaceTools header{flex-wrap:wrap;gap:5px}
 #projectName{width:100%;border:0;background:none;font-size:17px;text-align:left;font-weight:bold;color:#17483f;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1260,9 +1263,9 @@ if (typeof window !== 'undefined') window.Core = Core;
   const desk=$('desk'), state=$('saveState'), uuid=()=>crypto.randomUUID();
   function records(method,arg){
     return new Promise((resolve,reject)=>{
-      const tx=db.transaction('plans',method==='put'?'readwrite':'readonly');
+      const tx=db.transaction('plans',method==='put'||method==='delete'?'readwrite':'readonly');
       const store=tx.objectStore('plans'),req=method==='getAll'?store.getAll():store[method](arg);
-      tx.oncomplete=()=>resolve(req.result);
+      tx.oncomplete=()=>resolve(req?req.result:undefined);
       tx.onabort=()=>reject(tx.error);
     });
   }
@@ -1313,12 +1316,21 @@ if (typeof window !== 'undefined') window.Core = Core;
       drawing='<svg viewBox="'+[b.x0-2,b.y0-2,w+4,h+4].join(' ')+'">'+
       [ {cells:m.boundary,color:'#fff2cc'},...m.blocks,{cells:m.obstacles||[],color:'#536260'} ].filter(b=>b.cells.length).map(b=>'<path stroke="#30544c" stroke-width=".4" fill="'+esc(b.color)+'" d="'+C.loopsToPath(C.outlineLoops(b.cells),1,0,'square')+'"/>').join('')+'</svg>';
     }else drawing='<svg viewBox="0 0 240 150"><text x="120" y="80" text-anchor="middle" fill="#69827d">'+(m.img?'已放底图':'空白画布')+'</text></svg>';
-    button.innerHTML=drawing+'<strong>'+esc(m.name||'未命名项目')+'</strong><small>'+fmtArea(m.boundary)+' ㎡ · '+m.blocks.length+' 间 · '+new Date(row.time).toLocaleDateString()+'</small>';
+    button.innerHTML=drawing+'<strong>'+esc(m.name||'未命名项目')+'</strong><small>'+fmtArea(m.boundary)+' ㎡ · '+m.blocks.length+' 间 · '+new Date(row.time).toLocaleDateString()+(row.shared?' · 已共享':'')+'</small>';
     button.onclick=()=>openPlan(cloud?{...structuredClone(row),id:uuid()}:row);
     const wrap=document.createElement('div');wrap.style.minWidth='0';button.style.width='100%';wrap.append(button);
-    const copy=document.createElement('button');copy.className='btn ghost sm';copy.textContent='另存为副本';
+    const actions=document.createElement('div');actions.className='tileActions';
+    const copy=document.createElement('button');copy.className='btn ghost sm';copy.textContent='另存副本';
     copy.onclick=()=>{const name=prompt('副本名称',(m.name||'未命名项目')+' 副本');if(name?.trim())openPlan({id:uuid(),model:{...structuredClone(m),name:name.trim().slice(0,80)}});};
-    wrap.append(copy);$(cloud?'shared':'mine').append(wrap);
+    actions.append(copy);
+    if(!cloud){
+      const share=document.createElement('button');share.className='btn ghost sm';share.textContent=row.shared?'取消共享':'添加共享';
+      share.onclick=()=>toggleHomeShare(row,share);
+      const del=document.createElement('button');del.className='btn ghost sm danger';del.textContent='删除';
+      del.onclick=()=>deleteHomeProject(row,del);
+      actions.append(share,del);
+    }
+    wrap.append(actions);$(cloud?'shared':'mine').append(wrap);
   }
   async function home(){
     if($('publishPlan').disabled||pending()||!await save())return;
@@ -2036,7 +2048,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   let editing, held=null, roomDrag=null;
 
   // ---------- 云同步（Supabase REST） ----------
-  const CLOUD_CFG_KEY='pab.cloud.v1', CLOUD_SESSION_KEY='pab.cloud.session.v1', CLOUD_TOMB_KEY='pab.cloud.product-tombstones.v1';
+  const CLOUD_CFG_KEY='pab.cloud.v1', CLOUD_SESSION_KEY='pab.cloud.session.v1', CLOUD_TOMB_KEY='pab.cloud.product-tombstones.v1', CLOUD_PROJECT_TOMB_KEY='pab.cloud.project-tombstones.v1';
   const CLOUD_SQL=`create table if not exists public.fp_products (
   id text primary key,
   name text not null default '',
@@ -2062,7 +2074,7 @@ grant select, insert, update, delete on public.fp_products to authenticated;
 grant select, insert, update, delete on public.fp_projects to authenticated;
 grant select on public.fp_projects to anon;`;
   const CLOUD_DEFAULT={url:'https://ophkjagdbmsopendyegw.supabase.co',key:'sb_publishable_5IljgJenj90BP3qZtOspVg_P1eM7xQD'};
-  const cloud={cfg:{...CLOUD_DEFAULT},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
+  const cloud={cfg:{...CLOUD_DEFAULT},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),deletedProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
   let cloudSyncing=false;
   function cloudLoadCfg(){
     try{
@@ -2094,6 +2106,10 @@ grant select on public.fp_projects to anon;`;
   function cloudSaveTombstones(t){try{localStorage.setItem(CLOUD_TOMB_KEY,JSON.stringify(t));}catch(e){}}
   function cloudAddTombstone(id,time=Date.now()){const t=cloudTombstones();t[id]=time;cloudSaveTombstones(t);}
   function cloudClearTombstone(id){const t=cloudTombstones();if(id in t){delete t[id];cloudSaveTombstones(t);}}
+  function cloudProjectTombstones(){try{const t=JSON.parse(localStorage.getItem(CLOUD_PROJECT_TOMB_KEY)||'{}');return t&&typeof t==='object'?t:{};}catch(e){return {};}}
+  function cloudSaveProjectTombstones(t){try{localStorage.setItem(CLOUD_PROJECT_TOMB_KEY,JSON.stringify(t));}catch(e){}}
+  function cloudAddProjectTombstone(id,time=Date.now()){const t=cloudProjectTombstones();t[id]=time;cloudSaveProjectTombstones(t);}
+  function cloudClearProjectTombstone(id){const t=cloudProjectTombstones();if(id in t){delete t[id];cloudSaveProjectTombstones(t);}}
   function cloudSetMessage(msg,error=false){
     const el=$('cloudMessage');if(!el)return;
     el.textContent=msg||'';el.style.color=error?'#c22926':'#10665b';
@@ -2172,7 +2188,7 @@ grant select on public.fp_projects to anon;`;
       try{await fetch(cloud.cfg.url+'/auth/v1/logout',{method:'POST',headers:{apikey:cloud.cfg.key,Authorization:'Bearer '+cloud.session.access_token}});}catch(e){}
     }
     cloudSaveSession(null);
-    cloud.dirtyProducts.clear();cloud.deletedProducts.clear();cloud.dirtyProjects.clear();
+    cloud.dirtyProducts.clear();cloud.deletedProducts.clear();cloud.dirtyProjects.clear();cloud.deletedProjects.clear();
     clearTimeout(cloud.timer);cloud.timer=null;
     cloud.lastError='';cloud.lastSync=0;
     cloudRenderStatus();title();
@@ -2211,6 +2227,10 @@ grant select on public.fp_projects to anon;`;
         for(const id of [...cloud.deletedProducts]){
           await cloudRest('fp_products?id=eq.'+encodeURIComponent(id),{method:'DELETE'});
           cloud.deletedProducts.delete(id);
+        }
+        for(const id of [...cloud.deletedProjects]){
+          await cloudRest('fp_projects?id=eq.'+encodeURIComponent(id),{method:'DELETE'});
+          cloud.deletedProjects.delete(id);cloudClearProjectTombstone(id);
         }
         let changedLocal=false;
         for(const id of [...cloud.dirtyProducts]){
@@ -2258,19 +2278,25 @@ grant select on public.fp_projects to anon;`;
     if(ui.step===4)renderLib();
   }
   async function cloudMergeProjects(rows){
-    const localRows=await records('getAll'),byId=new Map(localRows.map(r=>[r.id,r])),remoteIds=new Set();
+    const localRows=await records('getAll'),byId=new Map(localRows.map(r=>[r.id,r])),remoteIds=new Set(),tombstones=cloudProjectTombstones();
     for(const row of rows){
       const data=row.data;if(!data?.model)continue;
       remoteIds.add(row.id);
       const ct=Date.parse(row.updated_at)||0,local=byId.get(row.id);
+      if(tombstones[row.id]&&tombstones[row.id]>=ct){cloud.deletedProjects.add(row.id);continue;}
+      if(tombstones[row.id])cloudClearProjectTombstone(row.id);
+      const remoteShared=!!row.is_shared;
       if(!local||(local.time||0)<ct){
-        const next={...local,id:row.id,model:data.model,time:Math.max(data.time||0,ct),cloudShared:!!row.is_shared};
+        const next={...local,id:row.id,model:data.model,time:Math.max(data.time||0,ct),shared:remoteShared};
         byId.set(row.id,next);await records('put',next);
       }else if((local.time||0)>ct){
         cloud.dirtyProjects.add(local.id);
+      }else if(!!local.shared!==remoteShared){
+        const next={...local,shared:remoteShared};
+        byId.set(row.id,next);await records('put',next);
       }
     }
-    for(const row of localRows)if(!remoteIds.has(row.id))cloud.dirtyProjects.add(row.id);
+    for(const row of localRows)if(!remoteIds.has(row.id)&&!tombstones[row.id])cloud.dirtyProjects.add(row.id);
   }
   async function cloudFullSync(){
     if(!cloudLoggedIn()||cloudSyncing)return false;
@@ -2282,7 +2308,7 @@ grant select on public.fp_projects to anon;`;
       await cloudMergeProducts(remoteProducts||[]);
       const remoteProjects=await cloudRest('fp_projects?select=id,data,updated_at,is_shared&order=updated_at.asc');
       await cloudMergeProjects(remoteProjects||[]);
-      if(cloud.dirtyProducts.size||cloud.deletedProducts.size||cloud.dirtyProjects.size)await cloudFlushNow();
+      if(cloud.dirtyProducts.size||cloud.deletedProducts.size||cloud.dirtyProjects.size||cloud.deletedProjects.size)await cloudFlushNow();
       else cloud.lastSync=Date.now();
       ok=!cloud.lastError;
       cloudRenderStatus(ok?'':cloud.lastError,!ok);
@@ -2309,6 +2335,50 @@ grant select on public.fp_projects to anon;`;
       toast(share?'已共享到云端':'已取消云端共享');
       if(!desk.hidden)syncPlans();
     }catch(err){cloud.lastError=err.message||String(err);cloudRenderStatus('共享失败：'+cloud.lastError,true);toast('云端共享失败：'+cloud.lastError);}
+  }
+  async function toggleHomeShare(row,btn){
+    if(!cloudLoggedIn()){toast('请先登录云同步后再添加共享');openCloudDialog();return;}
+    const share=!row.shared;
+    if(!confirm(share?'添加共享到云端？所有登录同一云端的人都能在「共享项目」中看到。':'取消共享？本机存档会保留。'))return;
+    const previous={...row},next={...row,shared:share,time:Date.now()};
+    if(btn)btn.disabled=true;
+    try{
+      await records('put',next);
+      cloudClearProjectTombstone(next.id);cloud.deletedProjects.delete(next.id);
+      await cloudEnsureSession();
+      await cloudUpsertProject(next);cloud.dirtyProjects.delete(next.id);
+      cloud.lastError='';cloud.lastSync=Date.now();cloudRenderStatus();
+      toast(share?'已添加共享到云端':'已取消共享');
+      await home();
+    }catch(err){
+      try{await records('put',previous);}catch(e){}
+      cloud.lastError=err.message||String(err);cloudRenderStatus();toast('共享操作失败：'+cloud.lastError);
+      if(btn)btn.disabled=false;
+    }
+  }
+  async function deleteHomeProject(row,btn){
+    const name=row.model?.name||'未命名项目';
+    const note=cloudLoggedIn()?'本机存档、云端存档及共享会一并删除。':'本机存档会立即删除；已同步的云端存档会在下次登录云同步时删除。';
+    if(!confirm('删除项目「'+name+'」？\n'+note+'删除后无法恢复。'))return;
+    if(btn)btn.disabled=true;
+    try{
+      await records('delete',row.id);
+      cloudAddProjectTombstone(row.id,Date.now());
+      cloud.dirtyProjects.delete(row.id);cloud.deletedProjects.add(row.id);
+      let cloudFail='';
+      if(cloudLoggedIn()){
+        try{
+          await cloudEnsureSession();
+          await cloudRest('fp_projects?id=eq.'+encodeURIComponent(row.id),{method:'DELETE'});
+          cloud.deletedProjects.delete(row.id);cloudClearProjectTombstone(row.id);
+          cloud.lastError='';cloud.lastSync=Date.now();cloudRenderStatus();
+        }catch(err){
+          cloud.lastError=err.message||String(err);cloudRenderStatus();cloudFail=cloud.lastError;cloudSchedule(5000);
+        }
+      }
+      toast(cloudFail?'本机已删除；云端删除失败，稍后会自动重试':'已删除项目「'+name+'」');
+      await home();
+    }catch(err){toast('删除失败：'+(err.message||err));if(btn)btn.disabled=false;}
   }
   function openCloudDialog(){
     $('cloudUrl').value=cloud.cfg.url||'';
