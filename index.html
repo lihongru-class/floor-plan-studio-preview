@@ -255,7 +255,7 @@ body:not([data-phase="4"]) .demoActions{display:none}
 
 <dialog id="structureGuide" aria-labelledby="structureTitle">
   <h3 id="structureTitle">场地轮廓已确认</h3>
-  <p>先识别并校对内部的柱子、墙体和封闭房间，再沿场地边线添加出入口。</p>
+  <p>先手动补柱或用画圈识柱校对内部柱子，再沿场地边线添加出入口。</p>
   <div class="foot"><form method="dialog"><button class="btn">稍后</button></form><button class="btn main" id="startStructure">开始校对障碍物</button></div>
 </dialog>
 
@@ -1174,7 +1174,8 @@ if (typeof window !== 'undefined') window.Core = Core;
   let library = DEFAULT_LIBRARY.slice();
   let view = { cx: 0, cy: 0, z: 0.05 };
   let ui = { step: 1, tool: 'paint', selected: null, stamp: null, overlap: false, calib: null, narrow: null, issues: [],
-    pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen' };
+    pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
+    columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null };
   let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
@@ -1740,14 +1741,20 @@ if (typeof window !== 'undefined') window.Core = Core;
         if (p) h+=`<span class="grp">墙线匹配 ${p.hits}/${p.points.length}${p.hits<p.points.length?' · 橙色边待核对':''}</span>`;
       }
       if (obsMode) {
-        hint.textContent = '点「补柱子」后点柱心，或拖出方框。拖已有方框可移动，拖右下角可调整大小。';
         const selected = ui.obstacleDraft?.[ui.obstacleIndex];
-        const bounds = selected && C.bboxOf(selected.cells);
-        h += `<span class="grp"><button class="btn" id="scanStructure" ${!model.img || ui.scanning?'disabled':''}>${ui.scanning?'识别中…':'识别底图'}</button>
-          <button class="btn ${ui.addColumn?'on':''}" id="addColumn">补柱子</button>
-          <button class="btn" id="removeStructure" ${selected?'':'disabled'}>删除选中框</button>
-          <button class="btn ghost" id="cancelStructure">放弃本次修改</button>
-          <button class="btn main" id="acceptStructure" ${ui.scanning?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，添加出入口'}</button></span>
+        const bounds = selected && cellsBox(selected.cells);
+        const busy = ui.lassoBusy;
+        hint.textContent = ui.lassoOn
+          ? '在底图上画一个圈，圈住需要识别的柱子，松开后自动识别并加入校对。可连续圈多次；按 Esc 或再点「画圈识柱」退出。'
+          : ui.addColumn
+            ? `手动补柱（${ui.columnSize} 方柱）：在图上点一下柱心自动放置。`
+            : '点选已有框可拖动、改大小或删除；点「手动补柱」手动添加，或点「画圈识柱」圈选底图上的柱子。';
+        h += `<span class="grp"><label for="columnSize">柱尺寸</label><select id="columnSize" title="手动补柱使用的方柱尺寸"><option value="400" ${ui.columnSize===400?'selected':''}>400 方柱</option><option value="600" ${ui.columnSize===600?'selected':''}>600 方柱</option></select>
+          <button class="btn ${ui.addColumn?'on':''}" id="addColumn" ${busy?'disabled':''}>手动补柱</button>
+          <button class="btn ${ui.lassoOn?'on':''}" id="pillarLasso" ${!model.img||busy?'disabled':''}>${busy?'识别中…':'画圈识柱'}</button>
+          <button class="btn" id="removeStructure" ${selected?'':'disabled'}>删除选中</button></span>
+          <span class="grp"><button class="btn ghost" id="cancelStructure">放弃本次修改</button>
+          <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，添加出入口'}</button></span>
           <span class="grp note">${selected?`${selected.kind} · ${(bounds.x1-bounds.x0)*BASE} × ${(bounds.y1-bounds.y0)*BASE} mm`:(ui.scanSummary || `${ui.obstacleDraft?.length || 0} 个障碍物待校对`)}</span>`;
       } else if (entranceMode) {
         hint.textContent = '核对门洞候选。点选后沿边拖动，修改宽度或类型。误判可删除，漏检可点「补出入口」后沿边添加。';
@@ -1802,7 +1809,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('finishPlan',()=>setStep(5));
     on('prevGuide',()=>setStep(ui.step-1));
-    on('nextGuide',()=>{if(ui.step===3){if(wand.strokes.length)return toast('请先确认场地');editObstacles();if(model.img)scanObstacles();}else setStep(ui.step+1);});
+    on('nextGuide',()=>{if(ui.step===3){if(wand.strokes.length)return toast('请先确认场地');editObstacles();}else setStep(ui.step+1);});
     on('bImg', () => $('fileImg').click());
     on('bImgDel', () => { snap(); cancelRecognition(); model.img = null; save(); renderBar(); render(); });
     on('bRecognize',()=>{ if(model.img&&!recognition?.busy)retryRecognition(); });
@@ -1812,8 +1819,9 @@ if (typeof window !== 'undefined') window.Core = Core;
       else { cancelRecognition(); ui.calib = { pts: [] }; hint.innerHTML = '<b>手动直尺已打开</b>：在图上点两个点（一条你已知长度的线的两端），然后填真实长度。按 Esc 取消。'; }
       renderBar(); render();
     });
-    on('scanStructure',scanObstacles);
-    on('addColumn',()=>{ ui.addColumn=!ui.addColumn; ui.obstacleIndex=-1; renderBar(); render(); });
+    if($('columnSize'))$('columnSize').onchange=e=>{ui.columnSize=+e.target.value;renderBar();};
+    on('addColumn',()=>{ ui.addColumn=!ui.addColumn; if(ui.addColumn)ui.lassoOn=false; ui.pillarLasso=null; ui.obstacleIndex=-1; renderBar(); render(); });
+    on('pillarLasso',()=>{ ui.lassoOn=!ui.lassoOn; if(ui.lassoOn){ui.addColumn=false;ui.obstacleIndex=-1;} ui.pillarLasso=null; renderBar(); render(); });
     on('removeStructure',removeDraftObstacle);
     on('cancelStructure',cancelObstacleReview);
     on('acceptStructure',confirmObstacles);
@@ -1886,13 +1894,16 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
 
   const productKey='pab.products.v1';
-  let products=JSON.parse(localStorage.getItem(productKey)||'[]');
+  const savedProductText=localStorage.getItem(productKey);
+  let products=[];
+  if(savedProductText!==null){try{const parsed=JSON.parse(savedProductText);if(Array.isArray(parsed))products=parsed;}catch{}}
   const sampleProduct={id:'demo-three',name:'体验中心 · 三房测试',rooms:[
     {id:'demo-welcome',name:'接待厅',w:4800,h:4200,color:'#9dd7cf',entry:2,exit:1,parent:'',columns:false,rotate:true},
     {id:'demo-show',name:'体验室',w:6000,h:4200,color:'#a9c6f2',entry:3,exit:2,parent:'demo-welcome',columns:false,rotate:true},
     {id:'demo-talk',name:'洽谈室',w:4200,h:3600,color:'#f3b9a9',entry:3,exit:1,parent:'',columns:false,rotate:true}
   ]};
-  if(!products.some(p=>p.id===sampleProduct.id))products.push(sampleProduct);
+  // 只有从未保存过产品库的首次使用才加入示例产品；用户删掉示例产品后不再自动恢复。
+  if(savedProductText===null)products.push(sampleProduct);
   let editing, held=null, roomDrag=null;
   // Keep indices 0–3 compatible with saved products. Both groups turn clockwise.
   const faces=['上侧','右侧','下侧','左侧','左上','右上','右下','左下'];
@@ -2259,9 +2270,24 @@ if (typeof window !== 'undefined') window.Core = Core;
     for(const r of editing.rooms)delete r.parent;
     drawEditor(); editor.showModal();
   }
+  function deleteProduct(index) {
+    const item=products[index]; if(!item)return;
+    const inUse=model.product?.id===item.id;
+    const message='删除产品「'+item.name+'」？'+(inUse?'\n当前方案里已经摆放的该产品房间会保留为普通房间。':'');
+    if(!confirm(message))return;
+    const next=products.filter((_,i)=>i!==index);
+    try{localStorage.setItem(productKey,JSON.stringify(next));}catch{return toast('产品删除失败：本机存储不可写');}
+    products=next;
+    if(inUse){
+      snap();held=null;roomDrag=null;ui.selected=null;model.product=null;
+      for(const b of model.blocks)if(b.rule){delete b.rule;delete b.turn;delete b.mirrored;}
+      refresh();
+    }else renderLib();
+    toast('已删除产品「'+item.name+'」');
+  }
   function drawEditor() {
     const side=value=>faces.map((label,i)=>`<option value="${i}" ${value===i?'selected':''}>${label}</option>`).join('');
-    editor.innerHTML=`<form id="productForm"><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
+    editor.innerHTML=`<form id="productForm" novalidate><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
       <label>产品名称 <input id="productName" required maxlength="60" placeholder="输入销售使用的产品名" value="${esc(editing.name)}"></label>
       <h3>必配房间 · ${editing.rooms.length} 间</h3>
       <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿点是入口，橙点是出口。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道。</p>
@@ -2269,7 +2295,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         <figure class="roomDiagram">${diagram(r)}</figure><section>
         <div><input aria-label="色块" data-key="color" type="color" value="${esc(r.color)}">
         <input data-key="name" aria-label="房间名" required maxlength="36" value="${esc(r.name)}">
-        <button type="button" class="btn ghost" data-remove="${i}" ${editing.rooms.length===1?'disabled':''}>移除</button>
+        <button type="button" class="btn ghost" data-remove="${i}" style="color:#b42318">删除房间</button>
         ${sizeFields(r)}</div>
         <div class="ports">${['entry','exit'].map(k=>`
           <label>${portNames[k]} <select data-key="${k}">${side(r[k])}</select></label>
@@ -2294,7 +2320,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         if(['w','h','entry','exit','color'].includes(key))row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
         if(key==='name')syncLinks();
       });
-      row.querySelector('button').onclick=()=>{
+      row.querySelector('[data-remove]').onclick=()=>{
         const [removed]=editing.rooms.splice(i,1);
         editing.links=editing.links.filter(pair=>!pair.some(([id])=>id===removed.id));
         drawEditor();
@@ -2306,6 +2332,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     $('productForm').onsubmit=e=>{
       e.preventDefault();
       const error=msg=>$('productError').textContent=msg;
+      if(!editing.rooms.length)return error('产品至少需要 1 个房间，请先点「添加房间」');
       if(!editing.name.trim()||editing.rooms.some(r=>!r.name.trim()))return error('请填完整产品名和房间名');
       if(editing.rooms.some(r=>r.entry===r.exit))return error('请为入口和出口选择不同的位置');
       for(const r of editing.rooms){
@@ -2582,7 +2609,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const list=placed();
     const done=list.length;
     lib.innerHTML=`<h2>产品库</h2><button class="btn main wide" id="createProduct">＋ 创建产品</button>
-      ${products.map((item,i)=>`<div class="productRow"><button class="pick" data-pick="${i}">${esc(item.name)}<small>${item.rooms.length} 间必配房间</small></button><button class="btn sm" data-edit="${i}">编辑</button></div>`).join('')}
+      ${products.map((item,i)=>`<div class="productRow"><button class="pick" data-pick="${i}">${esc(item.name)}<small>${item.rooms.length} 间必配房间</small></button><button class="btn sm" data-edit="${i}">编辑</button><button class="btn sm" data-del="${i}" style="color:#b42318" title="删除产品">删除</button></div>`).join('')}
       ${!products.length?'<p>先创建产品，填写配套房间的尺寸和连接方式。保存后，销售就可以在这台设备上选用。</p>':''}
       ${p?`<h2>${esc(p.name)}</h2><p>已安装 ${done} / ${p.rooms.length} 间 · 绿点为入口，橙点为出口，金色箭头通向公共区</p>
       ${p.rooms.map((r,i)=>{
@@ -2596,6 +2623,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       <button class="btn wide" id="repack">重新自动排布</button>`:''}`;
     $('createProduct').onclick=()=>editProduct();
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
+    lib.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteProduct(+b.dataset.del));
     lib.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{
       const item=products[b.dataset.pick];
       editor.innerHTML=`<h2>${esc(item.name)}</h2><p>需要布置 ${item.rooms.length} 间房</p>${item.rooms.map(r=>`<p>${esc(r.name)} · ${sizeLabel(r)}</p>`).join('')}<footer><button class="btn" id="backList">返回</button><button class="btn" id="manual">逐间摆放</button><button class="btn main" id="auto">自动排布</button></footer>`;
@@ -2799,10 +2827,13 @@ if (typeof window !== 'undefined') window.Core = Core;
       if (ui.obstacleDrag?.index===index) return '';
       return `<path d="${pathOfCells(item.cells,0,'square')}" fill="#50545b" fill-opacity=".88" stroke="#111" stroke-width="${strokeWidth}"/>`;
     }).join('');
+    const lasso=ui.pillarLasso&&ui.pillarLasso.pts.length>1
+      ? `<path d="M${ui.pillarLasso.pts.map(p=>p.join(' ')).join('L')}Z" fill="#2f6bff" fill-opacity=".10" stroke="#2f6bff" stroke-width="${strokeWidth*1.5}" stroke-dasharray="${6/view.z} ${4/view.z}" stroke-linejoin="round"/>`
+      : '';
     const box = ui.obstacleDrag?.box || (selected && C.bboxOf(selected.cells));
-    if (!box) return draft;
+    if (!box) return draft+lasso;
     const handle = 5/view.z;
-    return draft + screenRect(box, `fill="${ui.obstacleDrag?'#50545b':'none'}" fill-opacity=".75" stroke="#2366df" stroke-width="${strokeWidth}"`) +
+    return draft + lasso + screenRect(box, `fill="${ui.obstacleDrag?'#50545b':'none'}" fill-opacity=".75" stroke="#2366df" stroke-width="${strokeWidth}"`) +
       `<rect x="${box.x1*BASE-handle}" y="${box.y1*BASE-handle}" width="${handle*2}" height="${handle*2}" rx="${handle/4}" fill="#fff" stroke="#2366df" stroke-width="${strokeWidth}"/>`;
   }
 
@@ -2813,7 +2844,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
   function discardObstacleDraft() {
     ui.obstacleDraft=null; ui.obstacleHistory=[]; ui.obstacleDrag=null; ui.obstacleIndex=-1; ui.addColumn=false; ui.scanSummary='';
-    ui.openingIndex=null;
+    ui.lassoOn=false; ui.lassoBusy=false; ui.pillarLasso=null; ui.openingIndex=null;
   }
   function openStructureGuide() {
     $('structureGuide').showModal();
@@ -2821,6 +2852,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   function editObstacles() {
     if (!model.boundary.length) return toast('先确认场地轮廓');
     ui.step3Mode = 'obstacle';
+    ui.lassoOn=false; ui.lassoBusy=false; ui.pillarLasso=null;
     if (!ui.obstacleDraft) {
       const columns=new Set(model.columnKeys||[]);
       ui.obstacleDraft = [true,false].flatMap(isColumn=>C.components(model.obstacles.filter(c=>columns.has(C.key(...c))===isColumn))
@@ -2828,6 +2860,169 @@ if (typeof window !== 'undefined') window.Core = Core;
       ui.obstacleIndex = -1; ui.obstacleHistory = [];
     }
     renderBar(); render();
+  }
+
+  // 把同类柱子的中心线归并到同一行/同一列，修正手点和识别的细小偏差。
+  function alignDraftColumns() {
+    if(!ui.obstacleDraft)return 0;
+    const columns=ui.obstacleDraft.filter(item=>item.kind==='柱子'&&item.cells.length);
+    if(columns.length<2)return 0;
+    const info=columns.map(item=>{
+      const b=C.bboxOf(item.cells);
+      return {item,cx:(b.x0+b.x1)/2,cy:(b.y0+b.y1)/2,w:b.x1-b.x0,h:b.y1-b.y0};
+    });
+    const tol=Math.max(3,Math.round(Math.max(...info.map(d=>Math.max(d.w,d.h)))/3));
+    for(const [axis,target] of [['cx','tx'],['cy','ty']]){
+      const sorted=info.slice().sort((a,b)=>a[axis]-b[axis]),groups=[];
+      for(const d of sorted){
+        const g=groups[groups.length-1];
+        if(g&&Math.abs(d[axis]-g.anchor)<=tol)g.items.push(d);
+        else groups.push({anchor:d[axis],items:[d]});
+      }
+      for(const g of groups){
+        const vals=g.items.map(d=>d[axis]).sort((a,b)=>a-b);
+        const med=vals[vals.length>>1];
+        for(const d of g.items)d[target]=med;
+      }
+    }
+    const inside=cellsSet(model.boundary), moved=new Map();
+    const fixed=new Set();
+    for(const item of ui.obstacleDraft)if(item.kind!=='柱子')for(const cell of item.cells)fixed.add(C.key(...cell));
+    for(const d of info){
+      const dx=Math.round(d.tx-d.cx),dy=Math.round(d.ty-d.cy);
+      if(!dx&&!dy)continue;
+      const cells=d.item.cells.map(([x,y])=>[x+dx,y+dy]);
+      if(cells.some(([x,y])=>{const k=C.key(x,y);return !inside.has(k)||fixed.has(k);}))continue;
+      moved.set(d.item,{...d.item,cells});
+    }
+    if(!moved.size)return 0;
+    ui.obstacleDraft=ui.obstacleDraft.map(item=>moved.get(item)||item);
+    return moved.size;
+  }
+
+  async function pillarImageData(image) {
+    if(grayCache?.src!==image.src){
+      const img=new Image(); img.src=image.src;
+      if(!img.complete)await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;});
+      grayCache={src:image.src,...imageGray(img)};
+    }
+    return grayCache;
+  }
+
+  // 柱子在 CAD 截图里常是一块灰色填充、被十字线分成四格，并与轴线相连。
+  // 用“四象限中性灰填充”的模板在圈选区域内找密集灰格，能识别与线相连的柱子。
+  function neutralIntegral(px) {
+    if(px.neutralIntegral)return px.neutralIntegral;
+    if(!px.rgba)return null;
+    const w=px.w,h=px.h,d=px.rgba,stride=w+1,sum=new Uint32Array(stride*(h+1));
+    for(let y=0;y<h;y++){
+      let row=0;
+      for(let x=0;x<w;x++){
+        const p=(y*w+x)*4,r=d[p],g=d[p+1],b=d[p+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);
+        if(mx-mn<=16&&mn>=80&&mx<=185)row++;
+        sum[(y+1)*stride+x+1]=sum[y*stride+x+1]+row;
+      }
+    }
+    return px.neutralIntegral={stride,sum};
+  }
+
+  function templatePillarCandidates(px,mmPerPixel,polygon) {
+    const ni=neutralIntegral(px); if(!ni)return [];
+    const {stride,sum}=ni;
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+    for(const [x,y] of polygon){minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);}
+    const out=[];
+    for(const size of [400,600]){
+      const pxSize=size/mmPerPixel,outer=Math.round(pxSize/2),gap=Math.max(1,Math.round(pxSize*.1)),q=outer-gap-2;
+      if(q<1)continue;
+      const d=gap+q,needMin=Math.ceil(q*q*.72),needAll=Math.ceil(q*q*3.4);
+      const xa=Math.max(outer,Math.max(0,Math.floor(minX))),xb=Math.min(px.w-outer,Math.ceil(maxX)+1);
+      const ya=Math.max(outer,Math.max(0,Math.floor(minY))),yb=Math.min(px.h-outer,Math.ceil(maxY)+1);
+      for(let cy=ya;cy<yb;cy++)for(let cx=xa;cx<xb;cx++){
+        if(!C.pointInPoly(cx,cy,polygon))continue;
+        const x0=cx-d,x1=cx-gap,x2=cx+gap,x3=cx+d,y0=cy-d,y1=cy-gap,y2=cy+gap,y3=cy+d;
+        const qsum=(a,b,c,e)=>sum[e*stride+c]-sum[b*stride+c]-sum[e*stride+a]+sum[b*stride+a];
+        const tl=qsum(x0,y0,x1,y1),tr=qsum(x2,y0,x3,y1),bl=qsum(x0,y2,x1,y3),br=qsum(x2,y2,x3,y3);
+        if(Math.min(tl,tr,bl,br)<needMin)continue;
+        const total=tl+tr+bl+br; if(total<needAll)continue;
+        out.push({cx,cy,size,score:total});
+      }
+    }
+    out.sort((a,b)=>b.score-a.score||b.size-a.size);
+    const kept=[];
+    for(const c of out){const radius=Math.max(4,c.size/mmPerPixel*.55);if(kept.some(k=>Math.hypot(k.cx-c.cx,k.cy-c.cy)<radius))continue;kept.push(c);}
+    return kept;
+  }
+
+  function addLassoPoint(e) {
+    const l=ui.pillarLasso; if(!l)return;
+    const [, , wx, wy]=cellAt(e), last=l.pts[l.pts.length-1];
+    if(last&&Math.hypot(wx-last[0],wy-last[1])*view.z<4)return;
+    l.pts.push([wx,wy]);
+  }
+
+  function beginPillarLasso(e, wx, wy) {
+    ui.obstacleDrag=null; ui.obstacleIndex=-1;
+    ui.pillarLasso={id:e.pointerId,pts:[[wx,wy]]};
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    renderBar(); render();
+  }
+
+  function movePillarLasso(e) {
+    const l=ui.pillarLasso; if(!l||l.id!==e.pointerId)return;
+    addLassoPoint(e); render();
+  }
+
+  async function finishPillarLasso(e) {
+    const lasso=ui.pillarLasso; if(!lasso)return;
+    if(e)addLassoPoint(e);
+    const pts=lasso.pts.slice();
+    ui.pillarLasso=null; ui.lassoOn=false;
+    if(pts.length<4||C.polygonArea(pts)<BASE*BASE*4){toast('圈选范围太小，请圈住需要识别的柱子');renderBar();render();return;}
+    const image=model.img, draft=ui.obstacleDraft;
+    if(!image||!draft)return;
+    ui.lassoBusy=true; ui.scanSummary='正在识别圈中的柱子…'; renderBar(); render();
+    try {
+      const px=await pillarImageData(image);
+      if(model.img!==image||ui.obstacleDraft!==draft||ui.step!==3||ui.step3Mode!=='obstacle')return;
+      const mmPerPixel=image.s/px.k;
+      const polygon=pts.map(([wx,wy])=>[(wx-image.ox)/mmPerPixel,(wy-image.oy)/mmPerPixel]);
+      const found=templatePillarCandidates(px,mmPerPixel,polygon).map(c=>({wx:c.cx*mmPerPixel+image.ox,wy:c.cy*mmPerPixel+image.oy,size:c.size}));
+      if(!found.length){
+        // 白底或彩色柱符号的图纸，退回到连通块方式；只在圈内挑选“柱子”候选。
+        const candidates=C.obstacleCandidates(px,[[0,0],[px.w,0],[px.w,px.h],[0,px.h]],mmPerPixel);
+        for(const c of candidates){
+          if(c.kind!=='柱子')continue;
+          const [x0,y0,x1,y1]=c.box, cx=(x0+x1)/2, cy=(y0+y1)/2;
+          if(!C.pointInPoly(cx,cy,polygon))continue;
+          const measured=((x1-x0)+(y1-y0))/2*mmPerPixel;
+          found.push({wx:cx*mmPerPixel+image.ox,wy:cy*mmPerPixel+image.oy,size:Math.abs(measured-400)<=Math.abs(measured-600)?400:600});
+        }
+      }
+      const inside=cellsSet(model.boundary), occupied=C.cellSet(draft.flatMap(item=>item.cells)), previous=draft.slice(), added=[];
+      for(const c of found){
+        const {wx,wy,size}=c, side=Math.round(size/BASE);
+        const gx=Math.round(wx/BASE-side/2), gy=Math.round(wy/BASE-side/2);
+        const cells=C.rectCells(gx,gy,side,side);
+        if(!cells.length||cells.some(([x,y])=>{const k=C.key(x,y);return !inside.has(k)||occupied.has(k);}))continue;
+        cells.forEach(([x,y])=>occupied.add(C.key(x,y)));
+        added.push({cells,kind:'柱子'});
+      }
+      if(!added.length){ui.scanSummary='圈内没有识别到新的柱子';toast('圈内没有识别到新的柱子，可放大底图后重试');return;}
+      ui.obstacleHistory.push(previous);
+      draft.push(...added);
+      const moved=alignDraftColumns();
+      ui.obstacleIndex=-1; ui.addColumn=false;
+      ui.scanSummary=`识别到 ${added.length} 根柱子，已加入待校对${moved?`，自动对齐 ${moved} 根`:''}`;
+      toast(`识别到 ${added.length} 根柱子，已自动对齐`);
+    } catch(err) {
+      console.warn('圈选柱子识别失败',err);
+      ui.scanSummary='圈内柱子识别失败，请手动补柱';
+      toast('圈内柱子识别失败，请手动补柱');
+    } finally {
+      ui.lassoBusy=false;
+      if(ui.step===3&&ui.step3Mode==='obstacle'){renderBar();render();}
+    }
   }
 
   async function scanObstacles() {
@@ -2897,28 +3092,28 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   function finishObstacleEdit(e) {
     moveObstacleEdit(e);
-    const {index, box, original, resizing} = ui.obstacleDrag;
+    const {index, original, resizing} = ui.obstacleDrag;
+    let box=ui.obstacleDrag.box;
     ui.obstacleDrag = null;
     const inside = C.cellSet(model.boundary);
-    if (index<0 && box.x1-box.x0===1 && box.y1-box.y0===1) {
-      const size=Math.max(3,Math.round(Math.min(600,Math.max(300,model.grid))/BASE));
-      const centerX=box.x0, centerY=box.y0;
-      // Try a centred box first and shift or shrink it close to the site perimeter.
+    const addingColumn=index<0&&ui.addColumn;
+    if (addingColumn) {
+      const size=Math.max(2,Math.round(ui.columnSize/BASE));
+      const centerX=Math.floor((box.x0+box.x1)/2), centerY=Math.floor((box.y0+box.y1)/2);
+      // 手动点柱后，以点击位置为柱心放置所选尺寸的方柱，并优先向最近的可用位置吸附。
       let fitted=false;
-      for(let side=size;side>=2&&!fitted;side--) {
-        const offsets=Array.from({length:side},(_,i)=>i).sort((a,b)=>Math.abs(a-(side-1)/2)-Math.abs(b-(side-1)/2));
-        for (const dx of offsets) {
-          for (const dy of offsets) {
-            const x=centerX-dx, y=centerY-dy;
-            if (C.rectCells(x,y,side,side).every(cell=>inside.has(C.key(...cell)))) {
-              Object.assign(box,{x0:x,y0:y,x1:x+side,y1:y+side});
-              fitted=true; break;
-            }
+      const offsets=Array.from({length:size},(_,i)=>i).sort((a,b)=>Math.abs(a-(size-1)/2)-Math.abs(b-(size-1)/2));
+      for (const dx of offsets) {
+        for (const dy of offsets) {
+          const x=centerX-dx, y=centerY-dy;
+          if (C.rectCells(x,y,size,size).every(cell=>inside.has(C.key(...cell)))) {
+            box={x0:x,y0:y,x1:x+size,y1:y+size};
+            fitted=true; break;
           }
-          if(fitted) break;
         }
+        if(fitted) break;
       }
-      if (!fitted) { render(); return toast('请点在场地内的柱心，或拖出方框'); }
+      if (!fitted) { render(); return toast('请点在场地内的柱心附近'); }
     }
     const {x0,y0,x1,y1} = box, width=x1-x0, height=y1-y0;
     const existing = ui.obstacleDraft[index];
@@ -2929,8 +3124,14 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (cells.some(([x,y])=>!inside.has(C.key(x,y)))) { render(); return toast('障碍物需在场地内'); }
     ui.obstacleHistory.push(ui.obstacleDraft.slice());
     if (existing) ui.obstacleDraft[index]={...existing,cells};
-    else ui.obstacleIndex=ui.obstacleDraft.push({cells,kind:ui.addColumn?'柱子':'障碍物'})-1;
+    else ui.obstacleIndex=ui.obstacleDraft.push({cells,kind:addingColumn?'柱子':'障碍物'})-1;
+    const touchedColumn=addingColumn||existing?.kind==='柱子';
     ui.addColumn=false;
+    if(touchedColumn){
+      const moved=alignDraftColumns();
+      if(addingColumn)toast(`已添加 ${ui.columnSize} × ${ui.columnSize} mm 方柱${moved?'并自动对齐':''}`);
+      else if(moved)toast('柱子已自动对齐');
+    }
     renderBar(); render();
   }
   function removeDraftObstacle() {
@@ -2941,12 +3142,13 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
   function confirmObstacles() {
     if (!ui.obstacleDraft || ui.obstacleDrag || ui.scanning) return;
+    alignDraftColumns();
     const next = new Map();
     for (const item of ui.obstacleDraft) for (const cell of item.cells) next.set(C.key(...cell),cell);
     snap();
     model.columnKeys=ui.obstacleDraft.filter(item=>item.kind==='柱子').flatMap(item=>item.cells.map(c=>C.key(...c)));
     model.obstacles = [...next.values()];
-    ui.obstacleDraft=null; ui.scanSummary=''; ui.addColumn=false;
+    ui.obstacleDraft=null; ui.scanSummary=''; ui.addColumn=false; ui.lassoOn=false; ui.pillarLasso=null;
     check();save();
     if(ui.directEdit){ui.directEdit=false;setStep(4);}else beginEntranceReview(true);
   }
@@ -3144,6 +3346,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       if (ui.step3Mode === 'obstacle') {
         if (!model.boundary.length) { toast('先圈出场地，再放柱子'); return; }
+        if (ui.lassoOn) { if(!ui.lassoBusy)beginPillarLasso(e,wx,wy); return; }
         beginObstacleEdit(e,cx,cy,wx,wy);
         return;
       }
@@ -3195,6 +3398,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     if (ui.openingDrag?.id===e.pointerId) return moveOpeningEdit(e);
     if (ui.obstacleDrag?.id===e.pointerId) return moveObstacleEdit(e);
+    if (ui.pillarLasso) { movePillarLasso(e); return; }
     if(wand.active) { if(wand.active.id===e.pointerId) drawWax(e); return; }
     if (panning) {
       const dx = (e.clientX - panning.x) / view.z, dy = (e.clientY - panning.y) / view.z;
@@ -3235,6 +3439,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(roomDrag){roomDrag=null;render();if(held&&!held.preview)toast(held.plans?.some(i=>i.terminal&&i.blocked)?'公共区出口受阻，请调整位置或朝向':held.plans?'无法留出 1.5 米通道，请调整房间位置或朝向':'位置不合适，请移到绿色区域');return;}
     if (ui.openingDrag?.id===e.pointerId) return finishOpeningEdit(e);
     if (ui.obstacleDrag?.id===e.pointerId) return finishObstacleEdit(e);
+    if (ui.pillarLasso?.id===e.pointerId) { finishPillarLasso(e); return; }
     if(wand.active && wand.active.id===e.pointerId) {
       drawWax(e); wand.active=null; recognizeBrush(); return;
     }
@@ -3300,7 +3505,10 @@ if (typeof window !== 'undefined') window.Core = Core;
     if ($('structureGuide').open || /INPUT|SELECT/.test(e.target.tagName)) return;
     if (ui.step===3 && ui.entranceDraft && (e.key==='Delete' || e.key==='Backspace')) { e.preventDefault(); return deleteOpening(); }
     if (ui.step===3 && ui.step3Mode==='obstacle' && ui.obstacleDraft) {
-      if (e.key==='Escape') return cancelObstacleReview();
+      if (e.key==='Escape') {
+        if(ui.lassoOn||ui.pillarLasso){ui.lassoOn=false;ui.pillarLasso=null;renderBar();render();return;}
+        return cancelObstacleReview();
+      }
       if (e.key==='Delete' || e.key==='Backspace') { e.preventDefault(); return removeDraftObstacle(); }
     }
     if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
@@ -3328,6 +3536,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     roomDrag=null;
     if (ui.openingDrag) { const selected=selectedOpening(); if(selected) selected.edge=ui.openingDrag.original; ui.openingDrag=null; renderBar(); render(); }
     if (ui.obstacleDrag) { ui.obstacleDrag=null; render(); }
+    if (ui.pillarLasso) { ui.pillarLasso=null; renderBar(); render(); }
     if(wand.active) undoBrush();
     if (drag || stroke || panning || ui.ghost) {
       drag = null; stroke = null; panning = null; ui.ghost = null; lastCell = null;
@@ -3557,7 +3766,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       const g = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
       gray[i] = g; if (g < 110) dark++;
     }
-    return { w, h, k, gray, darkRatio: dark / (w * h) };
+    return { w, h, k, gray, rgba: d, darkRatio: dark / (w * h) };
   }
 
   // OCR 输入：放大到最长边约 2000px，统一成浅底深字，保留抗锯齿边缘。
@@ -3875,7 +4084,6 @@ if (typeof window !== 'undefined') window.Core = Core;
   });
   $('startStructure').onclick = () => {
     $('structureGuide').close(); editObstacles();
-    if (model.img) scanObstacles();
   };
   $('btnUndo').onclick = undo;
   window.addEventListener('resize', render);
