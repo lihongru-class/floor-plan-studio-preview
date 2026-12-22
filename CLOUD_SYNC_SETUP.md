@@ -35,7 +35,7 @@
    - **Project URL**：形如 `https://xxxxx.supabase.co`
    - **Publishable key**：形如 `sb_publishable_...`（旧项目的 `anon` public key 也可以）
 3. 打开测试站 <https://lihongru-class.github.io/floor-plan-studio-preview/>，点「☁ 云同步设置」。
-4. 填 URL、Publishable key、刚创建的邮箱和密码 → 「保存并登录」。
+4. 测试站已预填本项目的 Project URL 和 Publishable key；只需填刚创建的邮箱和密码 → 「保存并登录」。
 
 > 不要使用 `service_role` / `sb_secret_...` 密钥；它拥有绕过 RLS 的完整权限，不能放在网页里。
 
