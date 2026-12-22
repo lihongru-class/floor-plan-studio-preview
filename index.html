@@ -169,7 +169,12 @@ body:not([data-phase="4"]) .demoActions{display:none}
 .roomDiagram figcaption{display:flex;justify-content:space-evenly;gap:4px}
 #productEditor [data-key=name]{width:145px}
 #productEditor [data-link]{max-width:200px}
-#productEditor .ports{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:8px 0}
+#productEditor .ports{display:block;margin:8px 0}
+#productEditor .portRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#productEditor .portChecks{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;flex:1;min-width:220px}
+#productEditor .portChecks label{display:inline-flex;align-items:center;gap:3px;font-size:12px;white-space:nowrap}
+#productEditor .portChecks input{width:auto;margin:0}
+#productEditor .portLink{display:inline-flex;align-items:center;gap:5px;font-size:12px}
 #productEditor .ports select{max-width:100%}
 #linkStatus{font-size:12px;line-height:1.5}
 #productEditor [data-key=color]{padding:2px;width:36px;height:32px;cursor:pointer}
@@ -2392,44 +2397,60 @@ grant select on public.fp_projects to anon;`;
   // Keep indices 0–3 compatible with saved products. Both groups turn clockwise.
   const faces=['上侧','右侧','下侧','左侧','左上','右上','右下','左下'];
   const anchors=[[.5,0],[1,.5],[.5,1],[0,.5],[0,0],[1,0],[1,1],[0,1]];
+  function portDirs(r,key){
+    const raw=r?.[key],arr=(Array.isArray(raw)?raw:[raw]).map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<8);
+    return [...new Set(arr)];
+  }
+  function portRange(r,key,dir){
+    const ranges=r[key+'Ranges'];
+    return (ranges&&ranges[dir])||r[key+'Range']||null;
+  }
   function rangeControls(row,r){
     const host=row.querySelector('.ranges');
     host.innerHTML='';
     for(const key of ['entry','exit']){
-      if(r[key]<4)continue;
-      const [right,bottom]=anchors[r[key]];
-      const limits=r[key+'Range']??={w:Math.min(900,r.w),h:Math.min(900,r.h)};
-      const line=document.createElement('div');
-      line.innerHTML=`<b>${key==='entry'?'入口':'出口'} · ${faces[r[key]]}</b>`;
-      for(const [dim,label] of [['h',bottom?'向上':'向下'],['w',right?'向左':'向右']]){
-        const control=document.createElement('label');
-        const max=Math.max(0,r[dim]);
-        const value=Math.min(max,limits[dim]);
-        control.innerHTML=`${label} <input type="number" required inputmode="numeric" data-range="${key}-${dim}" min="0" max="${max}" step="50" value="${value}"> mm`;
-        control.querySelector('input').oninput=e=>{
-          if(!e.target.validity.valid)return;
-          limits[dim]=e.target.valueAsNumber;
-          row.querySelector('figure').innerHTML=diagram(r);
-        };
-        line.append(control);
+      for(const dir of portDirs(r,key)){
+        if(dir<4)continue;
+        const ranges=r[key+'Ranges']??={};
+        if(!ranges[dir])ranges[dir]=r[key+'Range']?{...r[key+'Range']}:{w:Math.min(900,r.w),h:Math.min(900,r.h)};
+        const limits=ranges[dir];
+        const [right,bottom]=anchors[dir];
+        const line=document.createElement('div');
+        line.innerHTML=`<b>${key==='entry'?'入口':'出口'} · ${faces[dir]}</b>`;
+        for(const [dim,label] of [['h',bottom?'向上':'向下'],['w',right?'向左':'向右']]){
+          const control=document.createElement('label');
+          const max=Math.max(0,r[dim]);
+          const value=Math.min(max,limits[dim]);
+          control.innerHTML=`${label} <input type="number" required inputmode="numeric" data-range="${key}-${dim}" min="0" max="${max}" step="50" value="${value}"> mm`;
+          control.querySelector('input').oninput=e=>{
+            if(!e.target.validity.valid)return;
+            limits[dim]=e.target.valueAsNumber;
+            row.querySelector('figure').innerHTML=diagram(r);
+          };
+          line.append(control);
+        }
+        host.append(line);
       }
-      host.append(line);
     }
   }
 
   // Each port is a set of intervals along the walls, in local drawing units.
   function bands(s,key){
-    const [x,y,d]=port(s,key);
-    if(d<4)return [{side:d,lo:d%2?y:x,hi:d%2?y:x,line:d%2?x:y}];
-    const limits=s.r[key+'Range']||{w:0,h:0};
-    const [right,bottom]=anchors[d];
-    const horizontal=s.turn%2?'h':'w', vertical=s.turn%2?'w':'h';
-    const dx=s.w*Math.min(1,limits[horizontal]/s.r[horizontal]);
-    const dy=s.h*Math.min(1,limits[vertical]/s.r[vertical]);
-    return [
-      {side:bottom?2:0,lo:right?x-dx:x,hi:right?x:x+dx,line:y},
-      {side:right?1:3,lo:bottom?y-dy:y,hi:bottom?y:y+dy,line:x}
-    ].filter(b=>b.hi>b.lo || (!dx&&!dy));
+    const out=[];
+    for(const raw of portDirs(s.r,key)){
+      const [x,y,d]=transformPort(s,raw);
+      if(d<4){out.push({side:d,lo:d%2?y:x,hi:d%2?y:x,line:d%2?x:y});continue;}
+      const limits=portRange(s.r,key,raw)||{w:0,h:0};
+      const [right,bottom]=anchors[d];
+      const horizontal=s.turn%2?'h':'w', vertical=s.turn%2?'w':'h';
+      const dx=s.w*Math.min(1,limits[horizontal]/s.r[horizontal]);
+      const dy=s.h*Math.min(1,limits[vertical]/s.r[vertical]);
+      out.push(...[
+        {side:bottom?2:0,lo:right?x-dx:x,hi:right?x:x+dx,line:y},
+        {side:right?1:3,lo:bottom?y-dy:y,hi:bottom?y:y+dy,line:x}
+      ].filter(b=>b.hi>b.lo || (!dx&&!dy)));
+    }
+    return out;
   }
   function rangeLines(s,key,scale,stroke){
     return bands(s,key).filter(b=>b.hi>b.lo).map(b=>{
@@ -2454,13 +2475,13 @@ grant select on public.fp_projects to anon;`;
     const w=r.w*scale,h=r.h*scale;
     const rect={r,turn:0,w,h,x:(128-w)/2,y:(106-h)/2};
     const marker=(key,color)=>{
-      const [x,y]=port(rect,key);
-      return rangeLines(rect,key,1,5)+`<circle cx="${x}" cy="${y}" r="4" fill="${color}" stroke="white" stroke-width="1.8"/>`;
+      return rangeLines(rect,key,1,5)+ports(rect,key).map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4" fill="${color}" stroke="white" stroke-width="1.8"/>`).join('');
     };
-    return `<svg viewBox="0 0 128 106" role="img" aria-label="宽 ${r.w}，深 ${r.h}，入口${faces[r.entry]}，出口${faces[r.exit]}">
+    const labels=key=>portDirs(r,key).map(d=>faces[d]).join('、')||'未选择';
+    return `<svg viewBox="0 0 128 106" role="img" aria-label="宽 ${r.w}，深 ${r.h}，入口${labels('entry')}，出口${labels('exit')}">
       <rect x="${rect.x}" y="${rect.y}" width="${w}" height="${h}" fill="${esc(r.color)}" stroke="#304842" stroke-width="1.4"/>
       ${marker('entry','#13795b')}${marker('exit','#d05824')}</svg>
-      <figcaption><span style="color:#13795b">● 入·${faces[r.entry]}</span><span style="color:#b04417">● 出·${faces[r.exit]}</span></figcaption>`;
+      <figcaption><span style="color:#13795b">● 入·${labels('entry')}</span><span style="color:#b04417">● 出·${labels('exit')}</span></figcaption>`;
   }
   const editor=document.createElement('dialog');
   editor.id='productEditor';
@@ -2765,11 +2786,10 @@ grant select on public.fp_projects to anon;`;
     toast('已删除产品「'+item.name+'」');
   }
   function drawEditor() {
-    const side=value=>faces.map((label,i)=>`<option value="${i}" ${value===i?'selected':''}>${label}</option>`).join('');
     editor.innerHTML=`<form id="productForm" novalidate><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
       <label>产品名称 <input id="productName" required maxlength="60" placeholder="输入销售使用的产品名" value="${esc(editing.name)}"></label>
       <h3>必配房间 · ${editing.rooms.length} 间</h3>
-      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿点是入口，橙点是出口。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道。</p>
+      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿点是入口，橙点是出口；入口和出口都可以勾选多个边或角，连接时会任选一个对得上的位置。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。未接其他房间的出口默认通向公共区，即摆完房间后剩下的可用区域。入口选公共区也会标为末端。未贴合时自动规划 1.5 米宽通道。</p>
       <div id="roomRows">${editing.rooms.map((r,i)=>`<fieldset>
         <figure class="roomDiagram">${diagram(r)}</figure><section>
         <div><input aria-label="色块" data-key="color" type="color" value="${esc(r.color)}">
@@ -2777,8 +2797,8 @@ grant select on public.fp_projects to anon;`;
         <button type="button" class="btn ghost" data-remove="${i}" style="color:#b42318">删除房间</button>
         ${sizeFields(r)}</div>
         <div class="ports">${['entry','exit'].map(k=>`
-          <label>${portNames[k]} <select data-key="${k}">${side(r[k])}</select></label>
-          <label>连接到 <select data-room-index="${i}" data-link="${k}" aria-label="房间 ${i+1} ${portNames[k]}连接目标"></select></label>`).join('')}</div>
+          <div class="portRow"><b>${portNames[k]}</b><span class="portChecks">${faces.map((face,dir)=>`<label><input type="checkbox" data-port-key="${k}" value="${dir}" ${portDirs(r,k).includes(dir)?'checked':''}>${face}</label>`).join('')}</span>
+          <label class="portLink">连接到 <select data-room-index="${i}" data-link="${k}" aria-label="房间 ${i+1} ${portNames[k]}连接目标"></select></label></div>`).join('')}</div>
         <div>
         <label><input type="checkbox" data-key="columns" ${r.columns?'checked':''}>可覆盖柱子</label>
         <label><input type="checkbox" data-key="rotate" ${r.rotate?'checked':''}>可旋转</label>
@@ -2791,12 +2811,20 @@ grant select on public.fp_projects to anon;`;
       syncSizeFields(row,editing.rooms[i]);
       rangeControls(row,editing.rooms[i]);
       row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
+      row.querySelectorAll('[data-port-key]').forEach(cb=>cb.onchange=()=>{
+        const key=cb.dataset.portKey;
+        const dirs=[...row.querySelectorAll(`[data-port-key="${key}"]:checked`)].map(x=>Number(x.value)).sort((a,b)=>a-b);
+        if(!dirs.length){cb.checked=true;return toast('每个房间的'+portNames[key]+'至少保留一个位置');}
+        editing.rooms[i][key]=dirs;
+        rangeControls(row,editing.rooms[i]);
+        row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
+      });
       row.querySelectorAll('[data-key]').forEach(input=>input.oninput=()=>{
         const key=input.dataset.key;
-        editing.rooms[i][key]=input.type==='checkbox'?input.checked:['w','h','maxW','maxH','entry','exit'].includes(key)?Number(input.value):input.value;
+        editing.rooms[i][key]=input.type==='checkbox'?input.checked:['w','h','maxW','maxH'].includes(key)?Number(input.value):input.value;
         if(['sizeMode','w','h'].includes(key))syncSizeFields(row,editing.rooms[i]);
-        if(['w','h','entry','exit'].includes(key))rangeControls(row,editing.rooms[i]);
-        if(['w','h','entry','exit','color'].includes(key))row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
+        if(['w','h'].includes(key))rangeControls(row,editing.rooms[i]);
+        if(['w','h','color'].includes(key))row.querySelector('figure').innerHTML=diagram(editing.rooms[i]);
         if(key==='name')syncLinks();
       });
       row.querySelector('[data-remove]').onclick=()=>{
@@ -2813,11 +2841,15 @@ grant select on public.fp_projects to anon;`;
       const error=msg=>$('productError').textContent=msg;
       if(!editing.rooms.length)return error('产品至少需要 1 个房间，请先点「添加房间」');
       if(!editing.name.trim()||editing.rooms.some(r=>!r.name.trim()))return error('请填完整产品名和房间名');
-      if(editing.rooms.some(r=>r.entry===r.exit))return error('请为入口和出口选择不同的位置');
+      if(editing.rooms.some(r=>!portDirs(r,'entry').length||!portDirs(r,'exit').length))return error('每个房间的入口和出口都至少选择一个位置');
+      if(editing.rooms.some(r=>portDirs(r,'entry').some(d=>portDirs(r,'exit').includes(d))))return error('入口和出口不能选择同一个位置');
       for(const r of editing.rooms){
         if(r.sizeMode==='flex' && (r.maxW<r.w || r.maxH<r.h))return error(r.name+' 的上限需大于或等于起始值');
         for(const key of ['entryRange','exitRange'])if(r[key]){
           for(const dim of ['w','h'])r[key][dim]=Math.min(r[dim],r[key][dim]);
+        }
+        for(const key of ['entryRanges','exitRanges'])if(r[key]){
+          for(const range of Object.values(r[key]))for(const dim of ['w','h'])range[dim]=Math.min(r[dim],range[dim]);
         }
       }
       const isolated=disconnected(editing);
@@ -2933,12 +2965,18 @@ grant select on public.fp_projects to anon;`;
   function shape(r,turn,x=0,y=0,mirrored=false){
     return {r,turn,x,y,mirrored:!!(r.mirror&&mirrored),w:(turn%2?r.h:r.w)/BASE,h:(turn%2?r.w:r.h)/BASE};
   }
-  function port(s,key){
+  function transformPort(s,raw){
     // Reflect in room coordinates before applying its rotation.
-    const direction=s.mirrored?[0,3,2,1,5,4,7,6][s.r[key]]:s.r[key];
+    const direction=s.mirrored?[0,3,2,1,5,4,7,6][raw]:raw;
     const side=(direction>=4?4:0)+(direction+s.turn)%4;
     const [u,v]=anchors[side];
     return [s.x+s.w*u,s.y+s.h*v,side];
+  }
+  function ports(s,key){
+    return portDirs(s.r,key).map(raw=>transformPort(s,raw));
+  }
+  function port(s,key){
+    return ports(s,key)[0]||[s.x,s.y,0];
   }
   function compatiblePorts(a,b){
     if(a<4 || b<4)return a<4 && (a+2)%4===b;
@@ -3095,8 +3133,8 @@ grant select on public.fp_projects to anon;`;
     let html='';
     for(const s of placed(held?.s.r.id)){
       for(const key of ['entry','exit']){
-        const [x,y]=port(s,key);
-        html+=rangeLines(s,key,BASE,5/view.z)+`<circle cx="${x*BASE}" cy="${y*BASE}" r="${5/view.z}" stroke="white" stroke-width="${1.5/view.z}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
+        html+=rangeLines(s,key,BASE,5/view.z);
+        for(const [x,y] of ports(s,key))html+=`<circle cx="${x*BASE}" cy="${y*BASE}" r="${5/view.z}" stroke="white" stroke-width="${1.5/view.z}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
       }
     }
     if(!held)return html;
@@ -3104,8 +3142,8 @@ grant select on public.fp_projects to anon;`;
     html+=`<g transform="scale(${BASE})" pointer-events="none">`;
     if(preview!==null)html+=`<rect data-room-preview="1" data-x="${s.x}" data-y="${s.y}" data-w="${s.w}" data-h="${s.h}" x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${preview?s.r.color:'#ff7368'}" fill-opacity=".6" stroke="${preview&&!held.conflict?'#10665b':'#c22926'}" stroke-width="${2/view.z/BASE}"/>`;
     if(preview!==null)for(const key of ['entry','exit']){
-      const [x,y]=port(s,key);
-      html+=rangeLines(s,key,1,5/view.z/BASE)+`<circle cx="${x}" cy="${y}" r="${5/view.z/BASE}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
+      html+=rangeLines(s,key,1,5/view.z/BASE);
+      for(const [x,y] of ports(s,key))html+=`<circle cx="${x}" cy="${y}" r="${5/view.z/BASE}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
     }
 
     if(preview!==null){
