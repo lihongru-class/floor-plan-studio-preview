@@ -3142,6 +3142,31 @@ grant select on public.fp_projects to anon;`;
       if(mask.fits(s.x+dx,s.y+dy,s.w,s.h)){s.x+=dx;s.y+=dy;return;}
     }
   }
+  // 碰到其他房间时，沿最近的边把当前房间弹到刚好贴住对方边线的位置。
+  function resolveRoomOverlaps(s,mask){
+    const others=model.blocks.filter(b=>b.id!==s.r.id).map(b=>{
+      const bb=cellsBox(b.cells);return {x0:bb.x0,y0:bb.y0,x1:bb.x1,y1:bb.y1};
+    });
+    const hitsAt=(x,y)=>others.filter(o=>x<o.x1&&x+s.w>o.x0&&y<o.y1&&y+s.h>o.y0);
+    if(!hitsAt(s.x,s.y).length)return false;
+    const startX=s.x,startY=s.y,seen=new Set([startX+','+startY]),queue=[{x:startX,y:startY,cost:0}];
+    let best=null,guard=0;
+    while(queue.length&&guard++<600){
+      queue.sort((a,b)=>a.cost-b.cost);
+      const cur=queue.shift(),hits=hitsAt(cur.x,cur.y);
+      if(!hits.length){best=cur;break;}
+      for(const o of hits){
+        for(const [x,y] of [[o.x0-s.w,cur.y],[o.x1,cur.y],[cur.x,o.y0-s.h],[cur.x,o.y1]]){
+          const k=x+','+y;if(seen.has(k))continue;seen.add(k);
+          if(!mask.fits(x,y,s.w,s.h))continue;
+          queue.push({x,y,cost:Math.hypot(x-startX,y-startY)});
+        }
+      }
+    }
+    if(!best)return false;
+    s.x=best.x;s.y=best.y;
+    return true;
+  }
   function shape(r,turn,x=0,y=0,mirrored=false){
     return {r,turn,x,y,mirrored:!!(r.mirror&&mirrored),w:(turn%2?r.h:r.w)/BASE,h:(turn%2?r.w:r.h)/BASE};
   }
@@ -3309,6 +3334,7 @@ grant select on public.fp_projects to anon;`;
     const s=held.s;
     s.x=x-Math.floor(s.w/2);s.y=y-Math.floor(s.h/2);
     if(allowSnap)snapRoomPosition(held);
+    resolveRoomOverlaps(s,held.mask);
     held.preview=held.mask.fits(s.x,s.y,s.w,s.h);
     held.conflict=null;
   }
@@ -3452,7 +3478,7 @@ grant select on public.fp_projects to anon;`;
       }).join('')}
       ${disconnected(p)?'<p class="bad">有房间组合缺少公共区末端，请编辑产品连接。</p>':''}
       <div id="linkStatus">${linkSummary(installedLinks)}</div>
-      ${held?`<p>${held.preview===null?'在场地内点一下或拖动摆放房间；':''}松开鼠标就会自动安装。只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附。安装时若发现不合适会圈出问题并提醒：避柱房间内部出现柱子（或任何房间压到障碍物）时不会安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，松开自动安装。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}</div>`:''}
+      ${held?`<p>${held.preview===null?'在场地内点一下或拖动摆放房间；':''}松开鼠标就会自动安装。只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附；与其他房间重叠时会自动弹到最近的房间边线相邻位置。安装时若发现不合适会圈出问题并提醒：避柱房间内部出现柱子（或任何房间压到障碍物）时不会安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，松开自动安装。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}</div>`:''}
       <button class="btn wide" id="repack">重新自动排布</button>`:''}`;
     $('createProduct').onclick=()=>editProduct();
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
