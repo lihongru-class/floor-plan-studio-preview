@@ -200,6 +200,7 @@ body:not([data-phase="4"]) .demoActions{display:none}
 #desk button.main{background:#10665b;color:white;border:none;padding:13px 24px;font-size:16px;border-radius:12px}
 #workspaceTools header{flex-wrap:wrap;gap:5px}
 #projectName{width:100%;border:0;background:none;font-size:17px;text-align:left;font-weight:bold;color:#17483f;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#desk .deskBrand{display:block;margin-bottom:24px}
 #float{max-width:calc(100% - 10px);overflow:auto}
 #float button{flex-shrink:0}
 #desk[hidden]{display:none}
@@ -242,9 +243,8 @@ body:not([data-phase="4"]) .demoActions{display:none}
   </details>
 </dialog>
 <section id="desk">
-<b style="letter-spacing:2px;color:#10665b">▦　平面分析工作室</b>
-<h1>我的项目</h1>
-<button class="btn main" id="createPlan">＋ 新建项目</button>　<button class="btn" id="importPlan">导入 JSON</button>　<button class="btn" id="cloudOpenHome">☁ 云同步设置</button>
+<b class="deskBrand" style="letter-spacing:2px;color:#10665b">▦　平面分析工作室</b>
+<button class="btn main" id="createPlan">＋ 新建项目</button>　<button class="btn" id="cloudOpenHome">☁ 云同步设置</button>
 <p id="cloudHomeState" role="status" style="margin:12px 0 0;color:#4e5969"></p>
 <h2>本机项目</h2><div class="shelf" id="mine"></div>
 <h2>共享项目　<button class="btn sm" id="syncPlans">刷新</button></h2>
@@ -1421,7 +1421,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   $('publishPlan').onclick=publish;
   $('projectName').onclick=()=>{const v=prompt('项目名称',model.name);if(v?.trim()){model.name=v.trim().slice(0,80);title();save();render();}};
   $('syncPlans').onclick=syncPlans;
-  $('importPlan').onclick=()=>$('fileJson').click();
+  if($('importPlan'))$('importPlan').onclick=()=>$('fileJson').click();
   $('cloudOpen').onclick=$('cloudOpenHome').onclick=openCloudDialog;
   $('cloudClose').onclick=()=>$('cloudDialog').close();
   $('cloudCopySql').onclick=async()=>{
