@@ -210,7 +210,8 @@ body:not([data-phase="4"]) .demoActions{display:none}
   <p id="cloudHint" style="margin:8px 0 14px;color:#4e5969"></p>
   <form id="cloudForm" autocomplete="off">
     <label style="display:block;margin:10px 0">Supabase Project URL
-      <input id="cloudUrl" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px" placeholder="https://xxxx.supabase.co"></label>
+      <input id="cloudUrl" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px" placeholder="https://xxxx.supabase.co">
+      <small style="display:block;color:#6b7785;font-weight:400">只填到 .supabase.co，不要带 /rest/v1/ 或 /auth/v1/</small></label>
     <label style="display:block;margin:10px 0">公开 API Key（Publishable key / anon public key）
       <input id="cloudKey" style="width:100%;padding:8px 10px;border:1px solid #ccd5dc;border-radius:8px" placeholder="sb_publishable_… 或 anon key"></label>
     <label style="display:block;margin:10px 0">云同步登录邮箱
@@ -2063,7 +2064,7 @@ grant select on public.fp_projects to anon;`;
   const cloud={cfg:{url:'',key:''},session:null,dirtyProducts:new Set(),deletedProducts:new Set(),dirtyProjects:new Set(),flushing:false,again:false,flushPromise:null,timer:null,lastSync:0,lastError:''};
   let cloudSyncing=false;
   function cloudLoadCfg(){
-    try{const c=JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null');if(c&&c.url&&c.key)cloud.cfg={url:String(c.url).replace(/\/+$/,''),key:String(c.key)};}catch(e){}
+    try{const c=JSON.parse(localStorage.getItem(CLOUD_CFG_KEY)||'null');if(c&&c.url&&c.key)cloud.cfg={url:cloudNormalizeUrl(c.url),key:String(c.key)};}catch(e){}
     try{const s=JSON.parse(localStorage.getItem(CLOUD_SESSION_KEY)||'null');if(s&&s.access_token)cloud.session=s;}catch(e){}
   }
   cloudLoadCfg();
@@ -2073,9 +2074,14 @@ grant select on public.fp_projects to anon;`;
     cloud.session=session;
     try{if(session)localStorage.setItem(CLOUD_SESSION_KEY,JSON.stringify(session));else localStorage.removeItem(CLOUD_SESSION_KEY);}catch(e){}
   }
-  function cloudSaveCfg(url,key){
-    let u=String(url||'').trim().replace(/\/+$/,'');
+  function cloudNormalizeUrl(raw){
+    let u=String(raw||'').trim().replace(/\/+$/,'');
+    u=u.replace(/\/(rest|auth)\/v1(?:\/.*)?$/i,'').replace(/\/+$/,'');
     if(u&&!/^https?:\/\//i.test(u))u='https://'+u;
+    return u;
+  }
+  function cloudSaveCfg(url,key){
+    const u=cloudNormalizeUrl(url);
     cloud.cfg={url:u,key:String(key||'').trim()};
     try{localStorage.setItem(CLOUD_CFG_KEY,JSON.stringify(cloud.cfg));}catch(e){}
     return cloud.cfg;
