@@ -255,8 +255,8 @@ body:not([data-phase="4"]) .demoActions{display:none}
 
 <dialog id="structureGuide" aria-labelledby="structureTitle">
   <h3 id="structureTitle">场地轮廓已确认</h3>
-  <p>先手动补柱或用画圈识柱校对内部柱子，再沿场地边线添加出入口。</p>
-  <div class="foot"><form method="dialog"><button class="btn">稍后</button></form><button class="btn main" id="startStructure">开始校对障碍物</button></div>
+  <p>可以直接先去摆放房间。柱子／障碍物和出入口不是必选项，之后随时能回到第 3 步增补。</p>
+  <div class="foot"><button type="button" class="btn" id="startStructure">先校对障碍物</button><button type="button" class="btn main" id="skipStructure">直接去摆房间</button></div>
 </dialog>
 
 <input type="file" id="fileImg" accept="image/*" hidden>
@@ -1128,7 +1128,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右边把房间卡片拖进来，或直接按住鼠标涂。拖动已有的房间可以挪位置；挡住了入口会变红。',
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放；靠近边线会自动吸附，点「安装」时再检查柱子／障碍物冲突。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。'
   };
 
@@ -1179,6 +1179,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
+  let boundarySnapCache = null;
   const bboxCache = new WeakMap();
   const cellSetCache = new WeakMap();
   function cellsBox(cells) {
@@ -1497,11 +1498,11 @@ if (typeof window !== 'undefined') window.Core = Core;
       if(!opts.noSel && held?.preview!==null && held?.s.r.id===b.id)continue;
       const d = pathOfCells(b.cells, b.rule?.corner?150:rad, b.rule?.corner||model.corner.mode);
       const bad = badBlocks.has(b.id);
-      s += `<path d="${d}" fill="${esc(b.color)}" stroke="${bad ? '#ff3b30' : '#1d2129'}" stroke-width="${3 * u}" stroke-linejoin="round"/>`;
+      s += `<path d="${d}" fill="${esc(b.color)}" fill-opacity=".6" stroke="${bad ? '#ff3b30' : '#1d2129'}" stroke-width="${3 * u}" stroke-linejoin="round"/>`;
     }
     // 柱子 / 障碍物
     if (model.obstacles.length && (opts.noSel || ui.step!==3 || ui.step3Mode!=='obstacle' || !ui.obstacleDraft)) {
-      s += `<path d="${pathOfCells(model.obstacles,0,'square')}" fill="#50545b" stroke="#111" stroke-width="${2*u}"/>`;
+      s += `<path d="${pathOfCells(model.obstacles,0,'square')}" fill="#50545b" fill-opacity=".4" stroke="#111" stroke-opacity=".4" stroke-width="${2*u}"/>`;
     }
     // 出入口
     const bset = cellsSet(model.boundary);
@@ -1619,7 +1620,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     svg.innerHTML = sceneMarkup(view.z, box, zAnno(), {}) + brushOverlay() + reviewMarkup() + productOverlay();
     const status=$('linkStatus');
     if(status){
-      const summary=held?.preview===false&&!held.plans?'位置冲突，请移动房间':linkSummary(held?.plans??installedLinks);
+      const summary=held?.conflict?`<span class="bad">${esc(held.conflict.message)}，已圈出问题，未安装</span>`:linkSummary(installedLinks);
       if(status.innerHTML!==summary)status.innerHTML=summary;
     }
     emptyEl.style.display = (model.img || model.boundary.length || model.blocks.length) ? 'none' : 'grid';
@@ -1754,7 +1755,7 @@ if (typeof window !== 'undefined') window.Core = Core;
           <button class="btn ${ui.lassoOn?'on':''}" id="pillarLasso" ${!model.img||busy?'disabled':''}>${busy?'识别中…':'画圈识柱'}</button>
           <button class="btn" id="removeStructure" ${selected?'':'disabled'}>删除选中</button></span>
           <span class="grp"><button class="btn ghost" id="cancelStructure">放弃本次修改</button>
-          <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，添加出入口'}</button></span>
+          <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，去摆房间'}</button></span>
           <span class="grp note">${selected?`${selected.kind} · ${(bounds.x1-bounds.x0)*BASE} × ${(bounds.y1-bounds.y0)*BASE} mm`:(ui.scanSummary || `${ui.obstacleDraft?.length || 0} 个障碍物待校对`)}</span>`;
       } else if (entranceMode) {
         hint.textContent = '核对门洞候选。点选后沿边拖动，修改宽度或类型。误判可删除，漏检可点「补出入口」后沿边添加。';
@@ -1767,6 +1768,7 @@ if (typeof window !== 'undefined') window.Core = Core;
           ${opening?`<label for="openingWidth">宽度</label><input id="openingWidth" type="number" min="${BASE}" step="${BASE}" value="${openingWidth(opening.edge)*BASE}" style="width:85px"> mm`:''}
           <button class="btn" id="removeEntrance" ${opening?'':'disabled'}>删除选中</button></span>
           <span class="grp"><button class="btn ghost" id="cancelEntrances">放弃本次修改</button>
+          <button class="btn" id="skipEntrance">先去摆房间</button>
           <button class="btn main" id="acceptEntrance" ${ui.doorScanning?'disabled':''}>确认出入口，继续摆房间</button></span>
           <span class="grp note">${ui.doorSummary || `${ui.entranceDraft?.length || 0} 处出入口待校对`}</span>`;
       } else {
@@ -1776,7 +1778,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 4) {
-      hint.textContent='选择产品后自动排布，或按清单逐间安装。淡黄色为公共区。';
+      hint.textContent='选择产品后自动排布，或按清单逐间摆放；只需把房间完整放进场地，靠近边线会自动吸附，点「安装」时再检查冲突。淡黄色为公共区。';
       h='<button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>';
     } else if (s === 5) {
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
@@ -1789,7 +1791,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       $('panelTitle').textContent=title;
       if(s===2&&model.img)h+=scaleCtrl()+`<span>比例 1 像素 ≈ ${model.img.s.toFixed(2)} mm</span>`;
       if(!ui.obstacleDraft&&!ui.entranceDraft)h+=`<div class="actions">${s>1?'<button class="btn" id="prevGuide">上一步</button>':''}
-        <button class="btn main" id="nextGuide" ${s===3&&!model.boundary.length?'disabled':''}>${s===1?'下一步 · 对尺寸':s===2?'下一步 · 圈场地':'继续校对障碍物'}</button></div>`;
+        <button class="btn main" id="nextGuide" ${s===3&&!model.boundary.length?'disabled':''}>${s===1?'下一步 · 对尺寸':s===2?'下一步 · 圈场地':'去摆房间'}</button></div>`;
     }
     if(s>=4)$('panelTitle').textContent=s===4?'房间布置':'出图与保存';
     if(s<=2 && model.img && recognition?.target===model.img){
@@ -1809,7 +1811,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('finishPlan',()=>setStep(5));
     on('prevGuide',()=>setStep(ui.step-1));
-    on('nextGuide',()=>{if(ui.step===3){if(wand.strokes.length)return toast('请先确认场地');editObstacles();}else setStep(ui.step+1);});
+    on('nextGuide',()=>{if(ui.step===3){if(wand.strokes.length)return toast('请先确认场地');setStep(4);}else setStep(ui.step+1);});
     on('bImg', () => $('fileImg').click());
     on('bImgDel', () => { snap(); cancelRecognition(); model.img = null; save(); renderBar(); render(); });
     on('bRecognize',()=>{ if(model.img&&!recognition?.busy)retryRecognition(); });
@@ -1828,6 +1830,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('scanDoors',scanDoors);
     on('addEntrance',()=>{ ui.addDoor=!ui.addDoor; ui.openingIndex=null; renderBar(); render(); });
     on('acceptEntrance',confirmEntrances);
+    on('skipEntrance',()=>{discardEntranceReview();setStep(4);toast('已进入房间布置；出入口可随时回第 3 步增补');});
     on('removeEntrance',deleteOpening);
     on('cancelEntrances',()=>{ discardEntranceReview(); editObstacles(); });
     if ($('openingWidth')) $('openingWidth').onchange=e=>resizeOpening(e.target.valueAsNumber);
@@ -2046,22 +2049,21 @@ if (typeof window !== 'undefined') window.Core = Core;
     const keepCenter={...next,x:start.x+Math.floor((start.w-w)/2),y:start.y+Math.floor((start.h-h)/2)};
     const options=[next,{...next,x:keepCenter.x},{...next,y:keepCenter.y},keepCenter];
     const connected=edgesOf(model.product).some(pair=>pair.some(([id])=>id===r.id)&&pair.some(([id])=>held.others.some(o=>o.r.id===id)));
-    const candidate=(connected?options:[next]).find(s=>validRoom(s,held.mask,held.others)&&trial(s));
-    if(!candidate){held.plans=null;if(validRoom(next,held.mask,held.others))trial(next);}
+    const candidate=(connected?options:[next]).find(s=>held.mask.fits(s.x,s.y,s.w,s.h));
     held.s=candidate||next;
     held.preview=!!candidate;
-    $('liveSize').textContent=`${r.w} × ${r.h} mm · ${candidate?'可安装':'位置冲突'}`;
+    held.conflict=null;
+    $('liveSize').textContent=`${r.w} × ${r.h} mm · ${candidate?'在场地内':'超出场地'}`;
     render();
   }
   function finishResize(e){
     updateResize(e);
     const {start,valid}=held.resize;
     if(!held.preview){
-      held.s=start;held.preview=valid;trial(start);
-      toast('拉伸后越界、发生遮挡或连接错位，已恢复原尺寸');
+      held.s=start;held.preview=valid;held.conflict=null;
+      toast('拉伸后超出场地范围，已恢复原尺寸');
     }
     held.resize=null;
-    rebuildSafeArea();
     renderLib();render();
   }
   function blankRoom(i) {
@@ -2259,11 +2261,6 @@ if (typeof window !== 'undefined') window.Core = Core;
   function routeMask(){
     return model.boundary.length?siteMask(false,null,true):null;
   }
-  function trial(s,store=true){
-    const plans=planLinks(model.product,[...held.others,s],held.routing);
-    if(store)held.plans=plans;
-    return !plans.some(item=>item.blocked);
-  }
   function editProduct(product) {
     editing=product?structuredClone(product):{id:uid(),name:'',rooms:[blankRoom(0)]};
     editing.links=edgesOf(editing);
@@ -2391,6 +2388,64 @@ if (typeof window !== 'undefined') window.Core = Core;
       return pillarBoxes.some(([px0,px1,py0,py1])=>px0>x&&px1<x+w&&py0>y&&py1<y+h);
     }};
   }
+  // 手动摆放时只检查房间是否完整落在场地内，不再预先计算或显示可放/不可放区域。
+  function siteBoundsMask(){
+    const {x0,y0,x1,y1}=C.bboxOf(model.boundary),stride=x1-x0+1;
+    const sum=new Uint32Array(stride*(y1-y0+1));
+    for(const [x,y] of model.boundary)if(x>=x0&&x<x1&&y>=y0&&y<y1)sum[(y-y0+1)*stride+(x-x0+1)]=1;
+    for(let y=1;y<=y1-y0;y++)for(let x=1;x<=x1-x0;x++)
+      sum[y*stride+x]+=sum[(y-1)*stride+x]+sum[y*stride+x-1]-sum[(y-1)*stride+x-1];
+    const index=(x,y)=>(y-y0)*stride+(x-x0);
+    return {x0,y0,x1,y1,fits(x,y,w,h){
+      if(x<x0||y<y0||x+w>x1||y+h>y1)return false;
+      return sum[index(x+w,y+h)]-sum[index(x+w,y)]-sum[index(x,y+h)]+sum[index(x,y)]===w*h;
+    }};
+  }
+  function roomSnapTargets(ignoreId){
+    const xs=new Set(),ys=new Set();
+    if(model.boundary.length){
+      if(boundarySnapCache?.cells!==model.boundary){
+        const bx=new Set(),by=new Set();
+        for(const e of C.unitEdges(model.boundary)){
+          if(e[0]===e[2])bx.add(e[0]);else by.add(e[1]);
+        }
+        boundarySnapCache={cells:model.boundary,xs:[...bx],ys:[...by]};
+      }
+      for(const x of boundarySnapCache.xs)xs.add(x);
+      for(const y of boundarySnapCache.ys)ys.add(y);
+    }
+    for(const e of C.unitEdges(model.obstacles||[])){
+      if(e[0]===e[2])xs.add(e[0]);else ys.add(e[1]);
+    }
+    const columns=new Set(model.columnKeys?.length?model.columnKeys:C.inferColumnKeys(model));
+    if(columns.size)for(const group of C.columnGroups(columns)){
+      const b=C.bboxOf(group),cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;
+      if(Number.isInteger(cx))xs.add(cx);
+      if(Number.isInteger(cy))ys.add(cy);
+    }
+    for(const b of model.blocks){
+      if(b.id===ignoreId)continue;
+      const bb=cellsBox(b.cells);
+      xs.add(bb.x0);xs.add(bb.x1);ys.add(bb.y0);ys.add(bb.y1);
+    }
+    return {xs:[...xs],ys:[...ys]};
+  }
+  function snapRoomPosition(held){
+    const s=held.s,mask=held.mask,targets=held.snapTargets;
+    if(!targets)return;
+    const tol=Math.max(2,12/(BASE*Math.max(view.z,.0001)));
+    const deltas=(pos,size,set)=>{const out=new Set();for(const edge of [pos,pos+size])for(const t of set){const d=t-edge;if(d&&Math.abs(d)<=tol)out.add(d);}return [...out].sort((a,b)=>Math.abs(a)-Math.abs(b));};
+    const dxs=deltas(s.x,s.w,targets.xs),dys=deltas(s.y,s.h,targets.ys);
+    const options=[];
+    for(const dx of [0,...dxs])for(const dy of [0,...dys]){
+      if(!dx&&!dy)continue;
+      options.push([dx,dy,Math.abs(dx)+Math.abs(dy)]);
+    }
+    options.sort((a,b)=>a[2]-b[2]);
+    for(const [dx,dy] of options){
+      if(mask.fits(s.x+dx,s.y+dy,s.w,s.h)){s.x+=dx;s.y+=dy;return;}
+    }
+  }
   function shape(r,turn,x=0,y=0,mirrored=false){
     return {r,turn,x,y,mirrored:!!(r.mirror&&mirrored),w:(turn%2?r.h:r.w)/BASE,h:(turn%2?r.w:r.h)/BASE};
   }
@@ -2507,70 +2562,47 @@ if (typeof window !== 'undefined') window.Core = Core;
     const current=held?.s.r.id===r.id && turn!==undefined ? held.s : old;
     const keepPosition=current&&(current!==held?.s||held.preview!==null);
     const s=shape(current?.r??r,turn??old?.turn??0,0,0,mirrored??current?.mirrored);
-    const mask=siteMask(r.columns,r.id,false,true),others=placed(r.id);
-    held={s,mask,others,preview:null,routing:routeMask()};
+    const mask=siteBoundsMask(),others=placed(r.id);
+    held={s,mask,others,preview:null,conflict:null,snapTargets:roomSnapTargets(r.id)};
     ui.selected=null;
-    rebuildSafeArea();
-    if(keepPosition)previewAt(current.x+Math.floor(current.w/2),current.y+Math.floor(current.h/2));
+    if(keepPosition)previewAt(current.x+Math.floor(current.w/2),current.y+Math.floor(current.h/2),false);
     renderLib();render();
     $('installRoom')?.scrollIntoView({block:'nearest'});
-    if(!held.path)toast('该朝向没有可放位置，请旋转或调整相邻房间');
   }
-  function rebuildSafeArea(){
-    const {mask,others}=held;
-    const s={...held.s};
-    const W=mask.x1-mask.x0,H=mask.y1-mask.y0,zone=new Uint8Array(W*H);
-    // 场地内先全部标成红色（不可放），房间中心能完整落下的位置再标成绿色。
-    // 这里只做便宜的几何判断；路线/连接由 hover 时的 previewAt → trial 实时检查，不能逐格跑 BFS。
-    for(const [x,y] of model.boundary)if(x>=mask.x0&&x<mask.x1&&y>=mask.y0&&y<mask.y1)zone[(y-mask.y0)*W+x-mask.x0]=1;
-    const targets=[];
-    if(s.w<=W&&s.h<=H)for(let y=mask.y0;y<=mask.y1-s.h;y++)for(let x=mask.x0;x<=mask.x1-s.w;x++){
-      s.x=x;s.y=y;
-      if(validRoom(s,mask,others)){
-        const cx=x+Math.floor(s.w/2),cy=y+Math.floor(s.h/2);
-        if(cx>=mask.x0&&cx<mask.x1&&cy>=mask.y0&&cy<mask.y1)zone[(cy-mask.y0)*W+cx-mask.x0]=2;
-      }
+  function roomPlacementConflict(s){
+    const b=materialize(s),bset=cellsSet(model.boundary);
+    const outside=b.cells.filter(([x,y])=>!bset.has(C.key(x,y)));
+    if(outside.length)return {type:'outside',cells:outside,message:'房间超出了场地范围'};
+    const occupied=new Set();
+    for(const o of model.blocks)if(o.id!==b.id)for(const [x,y] of o.cells)occupied.add(C.key(x,y));
+    const overlap=b.cells.filter(([x,y])=>occupied.has(C.key(x,y)));
+    if(overlap.length)return {type:'overlap',cells:overlap,message:'房间与已有房间重叠'};
+    const temp={...model,blocks:[...model.blocks.filter(o=>o.id!==b.id),b]};
+    const obsIssues=C.validate(temp).filter(it=>it.blockId===b.id&&it.type==='obstacle');
+    if(obsIssues.length){
+      const seen=new Set(),cells=[];
+      for(const it of obsIssues)for(const c of it.cells){const k=C.key(...c);if(seen.has(k))continue;seen.add(k);cells.push(c);}
+      return {type:'obstacle',cells,message:obsIssues[0].message};
     }
-    const green=[],blocked=[];let greenRuns=0,greenCells=0,blockedCells=0;
-    for(let gy=0;gy<H;gy++){
-      let state=0,run=0;
-      for(let gx=0;gx<=W;gx++){
-        const v=gx<W?zone[gy*W+gx]:0;
-        if(v===state)continue;
-        if(state){
-          const len=gx-run,d=`M${mask.x0+run} ${mask.y0+gy}h${len}v1h-${len}Z`;
-          if(state===2){
-            green.push(d);greenRuns++;greenCells+=len;
-            if(len<=3&&targets.length<50)targets.push([mask.x0+run,mask.y0+gy]);
-          }else{blocked.push(d);blockedCells+=len;}
-        }
-        state=v;run=gx;
-      }
-    }
-    held.targets=greenRuns<=6?targets:[];
-    held.path=green.join('');
-    held.blockedPath=blocked.join('');
-    held.zoneCounts={allowed:greenCells,blocked:blockedCells};
+    return null;
   }
-  function previewAt(x,y){
+  function previewAt(x,y,allowSnap=true){
+    if(!held)return;
     const s=held.s;
     s.x=x-Math.floor(s.w/2);s.y=y-Math.floor(s.h/2);
-    held.preview=validRoom(s,held.mask,held.others);
-    if(!held.preview){
-      const nearby=held.targets.find(([u,v])=>Math.hypot(x-u,y-v)*BASE*view.z<12);
-      if(nearby){
-        s.x=nearby[0]-Math.floor(s.w/2);s.y=nearby[1]-Math.floor(s.h/2);
-        held.preview=validRoom(s,held.mask,held.others);
-      }
-    }
-    held.plans=null;
-    if(held.preview)held.preview=trial(s);
+    if(allowSnap)snapRoomPosition(held);
+    held.preview=held.mask.fits(s.x,s.y,s.w,s.h);
+    held.conflict=null;
   }
   function install(){
     if(held?.resize)return;
-    if(held?.plans?.some(item=>item.terminal&&item.blocked))return toast('公共区出口被挡住，请移动或旋转房间');
-    if(held?.plans?.some(item=>item.blocked))return toast('无法留出 1.5 米通道，请移动或旋转房间');
-    if(!held?.preview)return toast('请将房间中心放在绿色区域，检查边界、门洞、障碍物和连接方向');
+    if(!held?.preview)return toast('请先把房间完整放到场地范围内');
+    const conflict=roomPlacementConflict(held.s);
+    if(conflict){
+      held.conflict=conflict;
+      renderLib();render();
+      return toast(conflict.message+'，已圈出问题，未安装');
+    }
     snap();model.blocks=model.blocks.filter(b=>b.id!==held.s.r.id);
     model.blocks.push(materialize(held.s));ui.selected=held.s.r.id;held=null;refresh();
   }
@@ -2584,14 +2616,9 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
     }
     if(!held)return html;
-    const {s,path,preview}=held;
+    const {s,preview}=held;
     html+=`<g transform="scale(${BASE})" pointer-events="none">`;
-    if(!held.resize){
-      html+=`<path class="placement-zone blocked" data-zone="blocked" data-cell-count="${held.zoneCounts?.blocked||0}" fill="#ff5b52" fill-opacity=".24" d="${held.blockedPath||''}"/>`;
-      html+=`<path class="placement-zone allowed" data-zone="allowed" data-cell-count="${held.zoneCounts?.allowed||0}" fill="#08b471" fill-opacity=".46" d="${path||''}"/>`;
-    }
-    for(const [x,y] of held.targets)html+=`<circle cx="${x+.5}" cy="${y+.5}" r="${7/view.z/BASE}" fill="none" stroke="#008855" stroke-width="${2/view.z/BASE}"/>`;
-    if(preview!==null)html+=`<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${preview?s.r.color:'#ff7368'}" fill-opacity=".8" stroke="${preview?'#008455':'#c22926'}" stroke-width="${2/view.z/BASE}"/>`;
+    if(preview!==null)html+=`<rect data-room-preview="1" data-x="${s.x}" data-y="${s.y}" data-w="${s.w}" data-h="${s.h}" x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${preview?s.r.color:'#ff7368'}" fill-opacity=".6" stroke="${preview&&!held.conflict?'#10665b':'#c22926'}" stroke-width="${2/view.z/BASE}"/>`;
     if(preview!==null)for(const key of ['entry','exit']){
       const [x,y]=port(s,key);
       html+=rangeLines(s,key,1,5/view.z/BASE)+`<circle cx="${x}" cy="${y}" r="${5/view.z/BASE}" fill="${key==='entry'?'#13795b':'#d05824'}"/>`;
@@ -2602,7 +2629,16 @@ if (typeof window !== 'undefined') window.Core = Core;
       html+='<text pointer-events="none" text-anchor="middle" font-weight="600" fill="#183832" font-size="'+13*unit/BASE+'" x="'+(s.x+s.w/2)+'" y="'+(s.y+s.h/2)+'">'+esc(s.r.name)+'<tspan x="'+(s.x+s.w/2)+'" dy="'+15*unit/BASE+'">'+(s.w*s.h*BASE*BASE/1e6).toFixed(1)+' ㎡</tspan></text>';
     }
     if(preview!==null)html+=resizeHandles(s);
-    return html+'</g>'+(held.plans?routeMarkup(held.plans,view.z):'');
+    if(held.conflict?.cells?.length){
+      const cb=C.bboxOf(held.conflict.cells),pad=.35;
+      html+=`<g class="placement-conflict" data-message="${esc(held.conflict.message)}">`;
+      for(const [x,y] of held.conflict.cells)
+        html+=`<rect x="${x}" y="${y}" width="1" height="1" fill="url(#pErr)" stroke="#ff3b30" stroke-width="${1.5/view.z/BASE}"/>`;
+      html+=`<rect x="${cb.x0-pad}" y="${cb.y0-pad}" width="${cb.x1-cb.x0+pad*2}" height="${cb.y1-cb.y0+pad*2}" rx=".7" fill="none" stroke="#e02020" stroke-width="${3/view.z/BASE}" stroke-dasharray="${8/view.z/BASE} ${5/view.z/BASE}"/>`;
+      html+=`<text x="${(cb.x0+cb.x1)/2}" y="${cb.y0-pad-6/view.z/BASE}" text-anchor="middle" font-weight="700" font-size="${14/view.z/BASE}" fill="#c22926" stroke="white" stroke-width="${3/view.z/BASE}" paint-order="stroke">${esc(held.conflict.message)}</text>`;
+      html+='</g>';
+    }
+    return html+'</g>';
   }
   function renderProducts(){
     const p=model.product;
@@ -2619,7 +2655,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       }).join('')}
       ${disconnected(p)?'<p class="bad">有房间组合缺少公共区末端，请编辑产品连接。</p>':''}
       <div id="linkStatus">${linkSummary(installedLinks)}</div>
-      ${held?`<p>绿色区域表示尺寸、边界和避柱条件允许放下（半透明红色表示放不下）。悬停到具体位置时，还会实时校验连接和 1.5 米通道：只有预览也变成绿色才能安装，蓝色为自动通道，红色虚线表示无法连通。避柱房间只禁止整根柱子完全落在房间内部；柱子压在边线上或跨着边线都可以。</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，然后点「安装」。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}<button class="btn main" id="installRoom">安装</button></div>`:''}
+      ${held?`<p>${held.preview===null?'在场地内点击或拖动摆放房间；':''}只需把房间完整放在场地范围内，靠近场地边线、柱子/障碍物边线、柱子中线或其他房间边线时会自动吸附。点「安装」时才检查冲突：避柱房间内部出现柱子（或任何房间压到障碍物）会圈出问题并阻止安装。${held.s.r.columns?'该房间可覆盖柱子，但其他障碍物仍不能压入。':'避柱房间只禁止整根柱子完全落在房间内部；柱子压边线或跨边线可以。'}</p>${held.s.r.sizeMode==='flex'?`<p>拖动白色手柄调节尺寸，然后点「安装」。<br>允许范围 ${sizeLabel(p.rooms.find(r=>r.id===held.s.r.id))}<br><b id="liveSize">${held.s.r.w} × ${held.s.r.h} mm</b></p>`:''}<div class="actions"><button class="btn" id="turnRoom" ${held.s.r.rotate?'':'disabled'}>旋转 90°</button><button class="btn" id="mirrorRoom" aria-pressed="${held.s.mirrored}" ${held.s.r.mirror?'':'disabled'}>${held.s.mirrored?'还原镜像':'镜像'}</button><button class="btn" id="dropRoom">取消</button>${list.some(o=>o.r.id===held.s.r.id)?'<button class="btn" id="uninstall">取下</button>':''}<button class="btn main" id="installRoom">安装</button></div>`:''}
       <button class="btn wide" id="repack">重新自动排布</button>`:''}`;
     $('createProduct').onclick=()=>editProduct();
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
@@ -2825,7 +2861,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const selected = ui.obstacleDraft[ui.obstacleIndex];
     const draft = ui.obstacleDraft.map((item,index)=>{
       if (ui.obstacleDrag?.index===index) return '';
-      return `<path d="${pathOfCells(item.cells,0,'square')}" fill="#50545b" fill-opacity=".88" stroke="#111" stroke-width="${strokeWidth}"/>`;
+      return `<path d="${pathOfCells(item.cells,0,'square')}" fill="#50545b" fill-opacity=".4" stroke="#111" stroke-opacity=".45" stroke-width="${strokeWidth}"/>`;
     }).join('');
     const lasso=ui.pillarLasso&&ui.pillarLasso.pts.length>1
       ? `<path d="M${ui.pillarLasso.pts.map(p=>p.join(' ')).join('L')}Z" fill="#2f6bff" fill-opacity=".10" stroke="#2f6bff" stroke-width="${strokeWidth*1.5}" stroke-dasharray="${6/view.z} ${4/view.z}" stroke-linejoin="round"/>`
@@ -2833,7 +2869,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const box = ui.obstacleDrag?.box || (selected && C.bboxOf(selected.cells));
     if (!box) return draft+lasso;
     const handle = 5/view.z;
-    return draft + lasso + screenRect(box, `fill="${ui.obstacleDrag?'#50545b':'none'}" fill-opacity=".75" stroke="#2366df" stroke-width="${strokeWidth}"`) +
+    return draft + lasso + screenRect(box, `fill="${ui.obstacleDrag?'#50545b':'none'}" fill-opacity=".4" stroke="#2366df" stroke-width="${strokeWidth}"`) +
       `<rect x="${box.x1*BASE-handle}" y="${box.y1*BASE-handle}" width="${handle*2}" height="${handle*2}" rx="${handle/4}" fill="#fff" stroke="#2366df" stroke-width="${strokeWidth}"/>`;
   }
 
@@ -3150,7 +3186,8 @@ if (typeof window !== 'undefined') window.Core = Core;
     model.obstacles = [...next.values()];
     ui.obstacleDraft=null; ui.scanSummary=''; ui.addColumn=false; ui.lassoOn=false; ui.pillarLasso=null;
     check();save();
-    if(ui.directEdit){ui.directEdit=false;setStep(4);}else beginEntranceReview(true);
+    setStep(4);
+    toast('障碍物已保存，可继续摆房间；需要时可回第 3 步增补出入口');
   }
 
   function openingWidth(edge) {
@@ -3436,7 +3473,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   window.addEventListener('pointerup', e => {
     if(held?.resize?.id===e.pointerId)return finishResize(e);
-    if(roomDrag){roomDrag=null;render();if(held&&!held.preview)toast(held.plans?.some(i=>i.terminal&&i.blocked)?'公共区出口受阻，请调整位置或朝向':held.plans?'无法留出 1.5 米通道，请调整房间位置或朝向':'位置不合适，请移到绿色区域');return;}
+    if(roomDrag){roomDrag=null;render();if(held&&!held.preview)toast('请把房间完整放在场地范围内');return;}
     if (ui.openingDrag?.id===e.pointerId) return finishOpeningEdit(e);
     if (ui.obstacleDrag?.id===e.pointerId) return finishObstacleEdit(e);
     if (ui.pillarLasso?.id===e.pointerId) { finishPillarLasso(e); return; }
@@ -3466,7 +3503,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     if (stroke) {
       const st = stroke;
-      stroke = null; ui.ghost = null; lastCell = null;   // 先清掉预览再提交，否则绿色预览框会留在画布上
+    stroke = null; ui.ghost = null; lastCell = null;   // 先清掉预览再提交，否则预览框会留在画布上
       commitStroke(st);
     }
   });
@@ -3530,7 +3567,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   // 指针在窗口外松开 / 手势被打断时，别把预览和拖拽状态留在画布上
   const dropInteract = () => {
     if(held?.resize){
-      held.s=held.resize.start;held.preview=held.resize.valid;trial(held.s);held.resize=null;
+      held.s=held.resize.start;held.preview=held.resize.valid;held.conflict=null;held.resize=null;
       renderLib();render();
     }
     roomDrag=null;
@@ -4084,6 +4121,10 @@ if (typeof window !== 'undefined') window.Core = Core;
   });
   $('startStructure').onclick = () => {
     $('structureGuide').close(); editObstacles();
+  };
+  $('skipStructure').onclick = () => {
+    $('structureGuide').close(); setStep(4);
+    toast('已进入房间布置；柱子、障碍物和出入口可随时回第 3 步增补');
   };
   $('btnUndo').onclick = undo;
   window.addEventListener('resize', render);
