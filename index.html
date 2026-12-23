@@ -1224,7 +1224,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
     4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。空白处右键可量尺寸、量面积、创建房间或文字标注。',
-    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。空白处右键可量尺寸、量面积、创建房间或文字标注。'
+    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。空白处右键可量尺寸、量面积、创建房间或文字标注。'
   };
   // 操作说明可折叠，并把选择记在本机：下次打开或切换步骤都保持同样的折叠状态。
   const HINT_FOLD_KEY='pab.hint.folded.v1';
@@ -1246,7 +1246,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   // ---------- 状态 ----------
   function newModel() {
-    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null };
+    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null, printFrame: null };
   }
 
   // 老项目里的格子是按「当时的网格」存的（比如 600 一格）；读进来时换算成 150 一格，图形保持不变
@@ -1260,6 +1260,11 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(!Array.isArray(m.texts))m.texts=[];
     else m.texts=m.texts.filter(t=>t&&typeof t.text==='string'&&t.text.trim()&&Number.isFinite(t.x)&&Number.isFinite(t.y));
     if(m.publicLabel&&(!Number.isFinite(m.publicLabel.x)||!Number.isFinite(m.publicLabel.y)))m.publicLabel=null;
+    if(m.printFrame){
+      const p=m.printFrame;
+      if(![p.x,p.y,p.w,p.h].every(Number.isFinite)||!(p.w>0)||!(p.h>0))m.printFrame=null;
+      else{p.ratio=p.ratio==='16:9'?'16:9':'3:2';p.orient=p.orient==='portrait'?'portrait':'landscape';}
+    }
     if (!(m.columnKeys && m.columnKeys.length)) {
       const inferred = C.inferColumnKeys(m);
       if (inferred.size) m.columnKeys = [...inferred];
@@ -1297,8 +1302,8 @@ if (typeof window !== 'undefined') window.Core = Core;
   let ui = { step: 1, tool: 'paint', selected: null, stamp: null, overlap: false, calib: null, narrow: null, issues: [],
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
-    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null };
-  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null;
+    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null, printRatio: '3:2', printOrient: 'landscape', printDraw: false, printGhost: null };
+  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
@@ -1627,7 +1632,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   function snap() {
     history.push(JSON.stringify({
-      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel,
+      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel, printFrame: model.printFrame,
       img: model.img ? { s: model.img.s, ox: model.img.ox, oy: model.img.oy, opacity: model.img.opacity, invert: model.img.invert, gray: model.img.gray } : null
     }));
     if (history.length > 60) history.shift();
@@ -1646,7 +1651,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (!history.length) return toast('没有可以撤销的了');
     const s = JSON.parse(history.pop());
     model.grid = s.grid; model.corner = s.corner; model.boundary = s.boundary; model.blocks = s.blocks; model.openings = s.openings;
-    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;
+    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;model.printFrame=s.printFrame||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
     if (s.img) {
       if (!model.img && imgCache) model.img = { src: imgCache, w: 0, h: 0, s: 1, ox: 0, oy: 0, opacity: 0.5 };
       if (model.img) Object.assign(model.img, s.img);
@@ -2027,7 +2032,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     try {
       const box = vb();
       svg.setAttribute('viewBox', box.x + ' ' + box.y + ' ' + box.w + ' ' + box.h);
-      svg.innerHTML = sceneMarkup(view.z, box, zAnno(), {}) + brushOverlay() + reviewMarkup() + productOverlay() + measureMarkup(view.z);
+      svg.innerHTML = sceneMarkup(view.z, box, zAnno(), {}) + brushOverlay() + reviewMarkup() + productOverlay() + printFrameMarkup() + measureMarkup(view.z);
       const status=$('linkStatus');
       if(status){
         const summary=held?.conflict?`<span class="bad">${esc(held.conflict.message)}，已圈出问题，未安装</span>`:linkSummary(installedLinks);
@@ -2069,7 +2074,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
     $('structureGuide').close();
     discardObstacleDraft();
-    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;publicLabelDrag=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
+    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;publicLabelDrag=null;printFrameDrag=null;ui.printDraw=false;ui.printGhost=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
     ui.textPlace=false;ui.selectedText=null;lastTextClick=null;textDrag=null;cancelTextEntry();
     if(roomEditor.open)roomEditor.close();
     document.body.dataset.phase=n;
@@ -2202,6 +2207,11 @@ if (typeof window !== 'undefined') window.Core = Core;
           :'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。空白处右键可量尺寸、量面积、创建房间或文字标注。淡黄色为公共区。';
       h=`<button class="btn ${ui.drawRoom?'on':''}" id="createRoom" aria-pressed="${ui.drawRoom}">＋ 创建房间</button><button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>`;
     } else if (s === 5) {
+      const pf=model.printFrame;
+      const ratio=pf?.ratio||ui.printRatio,orient=pf?.orient||ui.printOrient;
+      if(ui.printDraw)hint.textContent='打印框：在画布上按住鼠标拖动，框出导出范围；松开完成，Esc 取消。导出图片和矢量图将只保留框内范围。';
+      else hint.innerHTML=HINTS[5];
+      h += `<span class="grp"><label for="printRatio">打印框</label><select id="printRatio" title="打印框宽高比"><option value="3:2" ${ratio==='3:2'?'selected':''}>3 : 2</option><option value="16:9" ${ratio==='16:9'?'selected':''}>16 : 9</option></select><select id="printOrient" title="打印框方向"><option value="landscape" ${orient==='landscape'?'selected':''}>横版</option><option value="portrait" ${orient==='portrait'?'selected':''}>竖版</option></select><button class="btn ${ui.printDraw?'on':''}" id="bPrintFrame">${pf?'重新框选':'框选打印框'}</button>${pf?'<button class="btn ghost" id="bPrintClear">清除</button>':''}</span>`;
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
       h += `<span class="grp"><button class="btn" id="bSave">导出 JSON</button><button class="btn" id="bOpen">打开项目</button><button class="btn ghost" id="bNew">新建</button></span>`;
     }
@@ -2283,6 +2293,11 @@ if (typeof window !== 'undefined') window.Core = Core;
     };
     on('bPng',()=>exportPlan(exportPNG)); on('bSvg',()=>exportPlan(exportSVG)); on('bSave', exportJSON); on('bOpen', () => $('fileJson').click());
     on('bNew',createPlan);
+    on('bPrintFrame',()=>{if(ui.step!==5)return;if(ui.printDraw)cancelPrintDraw();else startPrintDraw();});
+    on('bPrintClear',()=>clearPrintFrame());
+    const printChoice=()=>{if(ui.step!==5)return;changePrintOption($('printRatio').value,$('printOrient').value);};
+    if($('printRatio'))$('printRatio').onchange=printChoice;
+    if($('printOrient'))$('printOrient').onchange=printChoice;
     on('bColor', e => showPalette(e.clientX, e.clientY, c => { ui.paintColor = c; renderBar(); }));
     const opa = $('bOpa');
     if (opa) opa.oninput = () => { model.img.opacity = opa.value / 100; $('opaV').textContent = opa.value + '%'; render(); };
@@ -4040,6 +4055,88 @@ grant select on public.fp_projects to anon;`;
     const x=roomDraw.x0*BASE,y=roomDraw.y0*BASE,w=(roomDraw.x1-roomDraw.x0+1)*BASE,h=(roomDraw.y1-roomDraw.y0+1)*BASE,u=1/view.z;
     return `<g pointer-events="none"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#2f6bff" fill-opacity=".16" stroke="#2f6bff" stroke-width="${2.2*u}" stroke-dasharray="${7*u} ${4*u}"/>${measureLabel(x+w/2,y-12*u,`${w} × ${h} mm`,view.z)}</g>`;
   }
+  function printAspect(ratio='3:2',orient='landscape'){
+    const [a,b]=String(ratio||'3:2').split(':').map(Number),r=a>0&&b>0?a/b:1.5;
+    return orient==='portrait'?1/r:r;
+  }
+  function printFrameMarkup(){
+    if(ui.step!==5)return '';
+    const pf=ui.printGhost||model.printFrame;if(!pf||!(pf.w>0&&pf.h>0))return '';
+    const u=1/Math.max(view.z,.0001),color='#b45309';
+    const x0=pf.x,y0=pf.y,x1=pf.x+pf.w,y1=pf.y+pf.h,tick=13*u;
+    let s=`<g data-print-frame="1" pointer-events="none">`;
+    s+=`<rect data-print-frame-rect="1" x="${x0}" y="${y0}" width="${pf.w}" height="${pf.h}" fill="${color}" fill-opacity=".035" stroke="${color}" stroke-width="${1.8*u}" stroke-dasharray="${8*u} ${5*u}"/>`;
+    const corner=(cx,cy,sx,sy)=>`<path d="M${cx+sx*tick} ${cy}H${cx}V${cy+sy*tick}" fill="none" stroke="${color}" stroke-width="${2.8*u}" stroke-linecap="square"/>`;
+    s+=corner(x0,y0,1,1)+corner(x1,y0,-1,1)+corner(x0,y1,1,-1)+corner(x1,y1,-1,-1);
+    const ratio=pf.ratio||ui.printRatio,orient=pf.orient||ui.printOrient;
+    const label=`打印框 ${ratio} ${orient==='portrait'?'竖版':'横版'} · ${Math.round(pf.w)} × ${Math.round(pf.h)} mm`;
+    const fs=11*u,tw=roomTextWidth(label,fs,'600')+14*u,th=21*u;
+    const lx=x0,ly=y0-th-5*u;
+    s+=`<rect x="${lx}" y="${ly}" width="${tw}" height="${th}" rx="${th/2}" fill="#fffaf5" fill-opacity=".95" stroke="${color}" stroke-width="${1.1*u}"/>`;
+    s+=`<text x="${lx+7*u}" y="${ly+th/2}" dominant-baseline="central" font-size="${fs}" font-weight="600" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(label)}</text></g>`;
+    return s;
+  }
+  function startPrintDraw(){
+    if(ui.step!==5)return;
+    cancelTextEntry();
+    ui.textPlace=false;
+    ui.measure=null;ui.selected=null;ui.selectedText=null;ui.drawRoom=false;roomDraw=null;groupDrag=null;
+    if(held){held=null;roomDrag=null;}
+    if(model.printFrame){ui.printRatio=model.printFrame.ratio||ui.printRatio;ui.printOrient=model.printFrame.orient||ui.printOrient;}
+    ui.printDraw=true;ui.printGhost=null;printFrameDrag=null;hideFloat();measureMenu.hidden=true;renderBar();render();
+    toast('在画布上按住鼠标拖动，框出打印/导出范围');
+  }
+  function cancelPrintDraw(){
+    ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;renderBar();render();
+  }
+  function clearPrintFrame(){
+    if(!model.printFrame)return;
+    const pf=model.printFrame;ui.printRatio=pf.ratio||ui.printRatio;ui.printOrient=pf.orient||ui.printOrient;
+    snap();model.printFrame=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
+    refresh();toast('已清除打印框，导出将使用自动范围');
+  }
+  function changePrintOption(ratio,orient){
+    ratio=ratio==='16:9'?'16:9':'3:2';orient=orient==='portrait'?'portrait':'landscape';
+    ui.printRatio=ratio;ui.printOrient=orient;
+    if(model.printFrame){
+      const pf=model.printFrame;
+      if(pf.ratio!==ratio||pf.orient!==orient){
+        snap();
+        const asp=printAspect(ratio,orient),area=pf.w*pf.h,nw=Math.sqrt(area*asp),nh=nw/asp;
+        pf.x=pf.x+(pf.w-nw)/2;pf.y=pf.y+(pf.h-nh)/2;pf.w=nw;pf.h=nh;pf.ratio=ratio;pf.orient=orient;
+        refresh();return;
+      }
+    }
+    renderBar();render();
+  }
+  function startPrintFrameDraw(e,wx,wy){
+    if(ui.step!==5||!ui.printDraw)return false;
+    printFrameDrag={pointerId:e.pointerId,sx:e.clientX,sy:e.clientY,ox:wx,oy:wy,ratio:ui.printRatio,orient:ui.printOrient,moved:false};
+    ui.printGhost=null;
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    render();return true;
+  }
+  function updatePrintFrameDrag(e){
+    const d=printFrameDrag;if(!d||d.pointerId!==e.pointerId)return;
+    if(!d.moved&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<=4)return;
+    d.moved=true;
+    const [,,wx,wy]=cellAt(e),asp=printAspect(d.ratio,d.orient),dx=wx-d.ox,dy=wy-d.oy;
+    const w=Math.max(Math.max(Math.abs(dx),Math.abs(dy)*asp),12/Math.max(view.z,.0001)),h=w/asp;
+    ui.printGhost={x:dx>=0?d.ox:d.ox-w,y:dy>=0?d.oy:d.oy-h,w,h,ratio:d.ratio,orient:d.orient};
+    render();
+  }
+  function finishPrintFrameDrag(e){
+    if(!printFrameDrag||printFrameDrag.pointerId!==e.pointerId)return;
+    updatePrintFrameDrag(e);
+    const d=printFrameDrag;printFrameDrag=null;
+    if(d.moved&&ui.printGhost){
+      snap();model.printFrame={...ui.printGhost};ui.printDraw=false;ui.printGhost=null;refresh();
+      const f=model.printFrame;
+      toast(`已设置打印框 ${f.ratio} ${f.orient==='portrait'?'竖版':'横版'} · ${Math.round(f.w)} × ${Math.round(f.h)} mm`);
+    }else{
+      ui.printGhost=null;renderBar();render();toast('按住鼠标拖动框出打印框范围');
+    }
+  }
   function productOverlay(){
     const editing=ui.step===4;
     let html='';
@@ -4309,7 +4406,7 @@ grant select on public.fp_projects to anon;`;
     }
   }
   function startMeasure(mode){
-    cancelTextEntry();ui.textPlace=false;ui.selectedText=null;textDrag=null;
+    cancelTextEntry();ui.textPlace=false;ui.selectedText=null;textDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
     ui.measure={mode,points:[],finished:false,result:null};
     ui.selected=null;ui.groupPick=null;hideFloat();measureMenu.hidden=true;brushCursor();render();
   }
@@ -4412,6 +4509,7 @@ grant select on public.fp_projects to anon;`;
   function startTextPlacement(){
     if(ui.step<4)return;
     cancelTextEntry();
+    ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
     ui.measure=null;ui.textPlace=true;ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;
     ui.groupPick=null;ui.selected=null;ui.selectedText=null;ui.addDoorMark=null;ui.doorDrag=null;
     if(held){held=null;roomDrag=null;}
@@ -5025,6 +5123,7 @@ grant select on public.fp_projects to anon;`;
       setTimeout(()=>beginTextEntry(tx,ty,null),0);
       return;
     }
+    if(ui.step===5&&ui.printDraw){startPrintFrameDraw(e,wx,wy);return;}
 
     if(ui.step===4&&!held&&!ui.calib&&!ui.obstacleDraft&&!ui.entranceDraft&&!e.altKey){
       if(ui.drawRoom){startRoomDraw(e,cx,cy);return;}
@@ -5154,7 +5253,10 @@ grant select on public.fp_projects to anon;`;
       if(ui.groupPick)ui.groupPick=null;
       ui.selected=b?.id||null;ui.selectedText=null;textDrag=null;lastTextClick=null;render();return;
     }
-    if (ui.step === 5) { ui.selectedText=null; textDrag=null; lastTextClick=null; panning = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy }; return; }
+    if (ui.step === 5) {
+      if(ui.printDraw){startPrintFrameDraw(e,wx,wy);return;}
+      ui.selectedText=null; textDrag=null; lastTextClick=null; panning = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy }; return;
+    }
   });
 
   function addStroke(cx, cy) {
@@ -5170,6 +5272,7 @@ grant select on public.fp_projects to anon;`;
     if(ui.doorDrag?.pointerId===e.pointerId)return moveDoorMark(e);
     if(roomResize?.pointerId===e.pointerId)return updateFreeResize(e);
     if(roomDraw?.pointerId===e.pointerId)return updateRoomDraw(e);
+    if(printFrameDrag?.pointerId===e.pointerId)return updatePrintFrameDrag(e);
     if(publicLabelDrag?.pointerId===e.pointerId){
       if(!publicLabelDrag.moved&&Math.hypot(e.clientX-publicLabelDrag.sx,e.clientY-publicLabelDrag.sy)<=4)return;
       if(!publicLabelDrag.moved){publicLabelDrag.moved=true;snap();if(!model.publicLabel)model.publicLabel={x:publicLabelDrag.ox,y:publicLabelDrag.oy};}
@@ -5237,6 +5340,7 @@ grant select on public.fp_projects to anon;`;
     if(ui.doorDrag?.pointerId===e.pointerId){finishDoorDrag();return;}
     if(roomResize?.pointerId===e.pointerId){finishFreeResize(e);return;}
     if(roomDraw?.pointerId===e.pointerId){finishRoomDraw(e);return;}
+    if(printFrameDrag?.pointerId===e.pointerId){finishPrintFrameDrag(e);return;}
     if(publicLabelDrag?.pointerId===e.pointerId){const pd=publicLabelDrag;publicLabelDrag=null;if(pd.moved)refresh();else render();return;}
     if(textDrag?.pointerId===e.pointerId){const td=textDrag;textDrag=null;if(td.moved)refresh();else render();return;}
     if(groupDrag){finishGroupDrag();return;}
@@ -5320,6 +5424,10 @@ grant select on public.fp_projects to anon;`;
       if(e.key==='Escape'){e.preventDefault();ui.textPlace=false;renderBar();render();}
       return;
     }
+    if(ui.printDraw){
+      if(e.key==='Escape'){e.preventDefault();cancelPrintDraw();}
+      return;
+    }
     if(ui.drawRoom){
       if(e.key==='Escape'){e.preventDefault();cancelRoomDraw(true);return;}
       return;
@@ -5352,7 +5460,7 @@ grant select on public.fp_projects to anon;`;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if (e.key === 'Enter' && ui.step === 3 && ui.step3Mode === 'pen' && ui.pen && ui.pen.pts.length >= 3) { e.preventDefault(); finishPen(); }
     if (e.key === 'Escape') {
-      ui.stamp = null; ui.calib = null; ui.selected = null; ui.ghost = null; ui.groupPick=null; ui.groupGhost=null; ui.drawRoom=false; roomDraw=null; ui.roomGhost=null; ui.textPlace=false; ui.selectedText=null; lastTextClick=null; textDrag=null; cancelTextEntry();
+      ui.stamp = null; ui.calib = null; ui.selected = null; ui.ghost = null; ui.groupPick=null; ui.groupGhost=null; ui.drawRoom=false; roomDraw=null; ui.roomGhost=null; ui.textPlace=false; ui.selectedText=null; lastTextClick=null; textDrag=null; cancelTextEntry(); ui.printDraw=false; ui.printGhost=null; printFrameDrag=null;
       ui.pen = { pts: [], hover: null };
       hint.innerHTML = HINTS[ui.step]; renderBar(); renderLib(); render();
     }
@@ -5374,6 +5482,7 @@ grant select on public.fp_projects to anon;`;
   const dropInteract = () => {
     if(roomDraw){roomDraw=null;ui.roomGhost=null;ui.drawRoom=false;renderBar();render();}
     if(roomResize)cancelFreeResize();
+    if(printFrameDrag){printFrameDrag=null;ui.printGhost=null;ui.printDraw=false;renderBar();render();}
     if(publicLabelDrag){
       const pd=publicLabelDrag;publicLabelDrag=null;
       if(pd.moved){model.publicLabel=pd.prev?{x:pd.prev.x,y:pd.prev.y}:null;if(history.length)history.pop();}
@@ -6183,6 +6292,11 @@ grant select on public.fp_projects to anon;`;
   }
   function exportJSON() { download('平面分析.json', JSON.stringify(model), 'application/json'); }
   function exportBox() {
+    const pf=model.printFrame;
+    if(pf&&pf.w>0&&pf.h>0){
+      const px=1600,z=Math.min(px/pf.w,px/pf.h);
+      return {box:{x:pf.x,y:pf.y,w:pf.w,h:pf.h},z,w:Math.round(pf.w*z),h:Math.round(pf.h*z),printFrame:true};
+    }
     const bb = contentBBox(true);
     if (!bb) { toast('还什么都没画'); return null; }
     const pad = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0) * 0.06 + model.grid;
