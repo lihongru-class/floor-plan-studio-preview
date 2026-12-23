@@ -5666,8 +5666,7 @@ grant select on public.fp_projects to anon;`;
       const markEl=e.target.closest?.('.door-mark');
       if(markEl&&beginDoorDrag(e,markEl))return;
     }
-    if(!ui.calib&&!held&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
-      const jump=n=>{if(ui.step!==n){const old={...view};setStep(n);view=old;}};
+    if((ui.step===4||ui.step===5)&&!ui.calib&&!held&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
       if(ui.step>=4&&!ui.groupPick&&!ui.drawRoom&&!ui.addDoorMark&&publicLabelAt(wx,wy)){
         const pos=publicLabelPosition();
         ui.selected=null;ui.selectedText=null;lastTextClick=null;textDrag=null;
@@ -5697,14 +5696,15 @@ grant select on public.fp_projects to anon;`;
       const door=model.openings.find(o=>o.id===e.target.closest('[data-opening]')?.dataset.opening||edgeDistance(o.edge,wx/BASE,wy/BASE)*BASE*view.z<6);
       const b=blockAt(cx,cy);
       const roomCoversColumns=!!b&&(b.rule?!!b.rule.columns:b.columns!==false);
-      if(door){
-        jump(3);beginEntranceReview();ui.openingIndex=door.id;renderBar();render();return;
+      if(door&&ui.step===4){
+        toast('已保持在摆房间步骤；如需修改出入口，请手动点击顶部「3 圈场地」');
+        return;
       }
-      if(model.obstacles.some(([x,y])=>x===cx&&y===cy)&&!roomCoversColumns){
-        jump(3);ui.directEdit=true;editObstacles();ui.obstacleIndex=ui.obstacleDraft.findIndex(o=>o.cells.some(([x,y])=>x===cx&&y===cy));renderBar();render();return;
+      if(ui.step===4&&model.obstacles.some(([x,y])=>x===cx&&y===cy)&&!roomCoversColumns){
+        toast('已保持在摆房间步骤；如需编辑柱子 / 障碍物，请手动点击顶部「3 圈场地」');
+        return;
       }
-      if(b){
-        jump(4);
+      if(b&&ui.step===4){
         ui.selectedText=null;lastTextClick=null;textDrag=null;
         if(ui.groupPick){toggleGroupPick(b);return;}
         if(groupOfRoom(b.id)){startGroupDrag(b,e,cx,cy);return;}
@@ -5729,11 +5729,7 @@ grant select on public.fp_projects to anon;`;
         }
         syncLibrarySelection();render();return;
       }
-      if(e.target.closest('[data-site]')&&ui.step!==3){
-        jump(3);ui.siteFocus=true;render();return;
-      }
       ui.siteFocus=false;
-      if(ui.step>=4&&model.img&&!model.boundary.some(([x,y])=>x===cx&&y===cy)&&wx>=model.img.ox&&wy>=model.img.oy&&wx<=model.img.ox+model.img.w*model.img.s&&wy<=model.img.oy+model.img.h*model.img.s){jump(1);render();}
     }
     if (ui.calib) { ui.calib.pts.push([wx, wy]); if (ui.calib.pts.length === 2) askCalib(); render(); return; }
 
@@ -7169,7 +7165,7 @@ grant select on public.fp_projects to anon;`;
   measureMenu.querySelectorAll('[data-canvas-action]').forEach(btn=>btn.onclick=async()=>{
     const action=btn.dataset.canvasAction;measureMenu.hidden=true;
     if(action==='room'){
-      if(ui.step===5){if(!await autoSaveBeforeSwitch())return;setStep(4);}
+      if(ui.step!==4){toast('请先手动点击顶部「4 摆房间」步骤，再创建房间');return;}
       if(ui.drawRoom){renderBar();render();}else toggleRoomDraw();
     }else if(action==='text')startTextPlacement();
   });
