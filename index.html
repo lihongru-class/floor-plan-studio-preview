@@ -1240,7 +1240,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   // ---------- 状态 ----------
   function newModel() {
-    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [] };
+    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null };
   }
 
   // 老项目里的格子是按「当时的网格」存的（比如 600 一格）；读进来时换算成 150 一格，图形保持不变
@@ -1253,6 +1253,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(!Array.isArray(m.groups))m.groups=[];
     if(!Array.isArray(m.texts))m.texts=[];
     else m.texts=m.texts.filter(t=>t&&typeof t.text==='string'&&t.text.trim()&&Number.isFinite(t.x)&&Number.isFinite(t.y));
+    if(m.publicLabel&&(!Number.isFinite(m.publicLabel.x)||!Number.isFinite(m.publicLabel.y)))m.publicLabel=null;
     if (!(m.columnKeys && m.columnKeys.length)) {
       const inferred = C.inferColumnKeys(m);
       if (inferred.size) m.columnKeys = [...inferred];
@@ -1291,7 +1292,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
     doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null };
-  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null;
+  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
@@ -1620,7 +1621,7 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   function snap() {
     history.push(JSON.stringify({
-      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts,
+      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel,
       img: model.img ? { s: model.img.s, ox: model.img.ox, oy: model.img.oy, opacity: model.img.opacity, invert: model.img.invert, gray: model.img.gray } : null
     }));
     if (history.length > 60) history.shift();
@@ -1639,7 +1640,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (!history.length) return toast('没有可以撤销的了');
     const s = JSON.parse(history.pop());
     model.grid = s.grid; model.corner = s.corner; model.boundary = s.boundary; model.blocks = s.blocks; model.openings = s.openings;
-    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];held=null;roomDrag=null;ui.selectedText=null;textDrag=null;
+    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;
     if (s.img) {
       if (!model.img && imgCache) model.img = { src: imgCache, w: 0, h: 0, s: 1, ox: 0, oy: 0, opacity: 0.5 };
       if (model.img) Object.assign(model.img, s.img);
@@ -1678,6 +1679,17 @@ if (typeof window !== 'undefined') window.Core = Core;
         const tw = roomTextWidth(t.text, fs, '600'), pad = fs * .5;
         x0 = Math.min(x0, t.x - tw / 2 - pad); x1 = Math.max(x1, t.x + tw / 2 + pad);
         y0 = Math.min(y0, t.y - fs * .8); y1 = Math.max(y1, t.y + fs * .8);
+      }
+    }
+    if (model.boundary.length) {
+      const pos = publicLabelPosition();
+      if (pos) {
+        const W = stage.clientWidth || 1200, H = stage.clientHeight || 800;
+        const za = x0 <= x1 ? Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)) * 0.82 : 0.08;
+        const fs = 13 / Math.max(za, 0.0001);
+        const tw = Math.max(roomTextWidth('公共区', fs, '600'), roomTextWidth(publicArea() + '㎡', fs * .885, '400')), pad = fs * .5;
+        x0 = Math.min(x0, pos.x - tw / 2 - pad); x1 = Math.max(x1, pos.x + tw / 2 + pad);
+        y0 = Math.min(y0, pos.y - fs * 1.7); y1 = Math.max(y1, pos.y + fs * 1.3);
       }
     }
     if (includeImg && model.img) {
@@ -1854,6 +1866,16 @@ if (typeof window !== 'undefined') window.Core = Core;
       if (selected) s += `<rect data-text-selection="1" x="${t.x - tw / 2 - 4 * u}" y="${t.y - th / 2}" width="${tw + 8 * u}" height="${th}" rx="${3 * u}" fill="none" stroke="#2f6bff" stroke-width="${1.6 * u}" stroke-dasharray="${5 * u} ${4 * u}"/>`;
       s += `<text x="${t.x}" y="${t.y}" font-size="${fs}" fill="#1d2129" text-anchor="middle" dominant-baseline="central" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(t.text)}</text></g>`;
     }
+    if (model.boundary.length) {
+      const pl = publicLabelLayout(u);
+      if (pl) {
+        s += `<g data-public-area-label="1" pointer-events="none">`;
+        s += `<rect x="${pl.nameRect.x}" y="${pl.nameRect.y}" width="${pl.nameW}" height="${pl.nameH}" rx="${Math.min(5 * pl.unit, pl.nameH * .32)}" fill="#ffffff" fill-opacity="1"/>`;
+        s += `<rect x="${pl.areaRect.x}" y="${pl.areaRect.y}" width="${pl.areaW}" height="${pl.areaH}" rx="${Math.min(5 * pl.unit, pl.areaH * .32)}" fill="#ffffff" fill-opacity="1"/>`;
+        s += `<text x="${pl.x}" y="${pl.nameMid}" font-size="${pl.nameSize}" fill="#1d2129" text-anchor="middle" dominant-baseline="central" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">公共区</text>`;
+        s += `<text x="${pl.x}" y="${pl.areaMid}" font-size="${pl.areaSize}" fill="#4e5969" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${pl.areaStr}</text></g>`;
+      }
+    }
     // 第 3 步 · 钢笔预览：点、连线、闭合虚线、实时面积
     if (ui.pen && !opts.noSel) {
       const pts = ui.pen.pts.slice();
@@ -1874,7 +1896,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         let ax = 0, ay = 0;
         for (const p of closed) { ax += p[0]; ay += p[1]; }
         ax /= closed.length; ay /= closed.length;
-        s += `<text x="${ax}" y="${ay}" font-size="${13 * u}" fill="#2f6bff" text-anchor="middle" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${(C.polygonArea(closed) / 1e6).toFixed(1)}㎡</text>`;
+        s += `<text x="${ax}" y="${ay}" font-size="${13 * u}" fill="#2f6bff" text-anchor="middle" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${Math.round(C.polygonArea(closed) / 1e6)}㎡</text>`;
       }
       for (const p of pts) s += `<circle cx="${p[0]}" cy="${p[1]}" r="${5 * u}" fill="#fff" stroke="#2f6bff" stroke-width="${2.5 * u}"/>`;
       if (pts.length >= 3) s += `<circle cx="${pts[0][0]}" cy="${pts[0][1]}" r="${10 * u}" fill="none" stroke="#2f6bff" stroke-width="${1.5 * u}" opacity=".55"/>`;
@@ -1959,21 +1981,20 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
 
   function fmtArea(cells) {
-    const a = C.areaSqm(cells, BASE);
-    return a >= 100 ? a.toFixed(0) : a.toFixed(1);
+    return String(Math.round(C.areaSqm(cells, BASE)));
   }
 
   function renderStatus() {
-    const rooms=model.blocks.reduce((sum,b)=>sum+C.areaSqm(b.cells,BASE),0);
-    const site = C.areaSqm(model.boundary, BASE);
+    const rooms=model.blocks.reduce((sum,b)=>sum+Math.round(C.areaSqm(b.cells,BASE)),0);
+    const site = Math.round(C.areaSqm(model.boundary, BASE));
 
 
     const n = ui.issues.length + (ui.narrow ? ui.narrow.length : 0);
     const markup =
       `<span>网格 <b>${model.grid}mm</b></span>` +
-      `<span>场地 <b>${site.toFixed(1)}㎡</b></span>` +
-      `<span>房间 <b>${model.blocks.length}</b> 个 · <b>${rooms.toFixed(1)}㎡</b></span>` +
-      `<span>公共区 <b>${publicArea().toFixed(1)}㎡</b></span>` +
+      `<span>场地 <b>${site}㎡</b></span>` +
+      `<span>房间 <b>${model.blocks.length}</b> 个 · <b>${rooms}㎡</b></span>` +
+      `<span>公共区 <b>${publicArea()}㎡</b></span>` +
       (n ? `<span class="bad">⚠ ${n} 处问题</span>` : `<span style="color:#00b42a">✓ 没有冲突</span>`) +
       `<span style="margin-left:auto">滚轮缩放 · 按住空格或右键拖动平移</span>`;
     if(statusEl.innerHTML!==markup)statusEl.innerHTML=markup;
@@ -1986,7 +2007,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
     $('structureGuide').close();
     discardObstacleDraft();
-    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
+    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;publicLabelDrag=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
     ui.textPlace=false;ui.selectedText=null;lastTextClick=null;textDrag=null;cancelTextEntry();
     if(roomEditor.open)roomEditor.close();
     document.body.dataset.phase=n;
@@ -2187,7 +2208,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('bClearSite', () => {
       resetBrush();
       ui.pen = { pts: [], hover: null };
-      if (model.boundary.length) { snap(); model.boundary = []; }
+      if (model.boundary.length) { snap(); model.boundary = []; model.publicLabel = null; }
       refresh();
     });
     on('bOrtho', () => { ui.penOrtho = !ui.penOrtho; renderBar(); render(); });
@@ -3980,7 +4001,7 @@ grant select on public.fp_projects to anon;`;
 
     if(preview!==null){
       const unit=Math.min(1/view.z,s.w*BASE/(Math.max(6,Array.from(s.r.name).length)*14),s.h*BASE/36);
-      html+='<text pointer-events="none" text-anchor="middle" font-weight="600" fill="#183832" font-size="'+13*unit/BASE+'" x="'+(s.x+s.w/2)+'" y="'+(s.y+s.h/2)+'">'+esc(s.r.name)+'<tspan x="'+(s.x+s.w/2)+'" dy="'+15*unit/BASE+'">'+(s.w*s.h*BASE*BASE/1e6).toFixed(1)+' ㎡</tspan></text>';
+      html+='<text pointer-events="none" text-anchor="middle" font-weight="600" fill="#183832" font-size="'+13*unit/BASE+'" x="'+(s.x+s.w/2)+'" y="'+(s.y+s.h/2)+'">'+esc(s.r.name)+'<tspan x="'+(s.x+s.w/2)+'" dy="'+15*unit/BASE+'">'+Math.round(s.w*s.h*BASE*BASE/1e6)+' ㎡</tspan></text>';
     }
     if(preview!==null)html+=resizeHandles(s);
     if(held.conflict?.cells?.length){
@@ -4047,28 +4068,54 @@ grant select on public.fp_projects to anon;`;
     else if(ui.step===5)renderStats();
     else lib.innerHTML='';
   }
-  function publicArea(refresh=false){
-    if(!refresh&&cachedPublicArea!==null)return cachedPublicArea;
-    const used=C.cellSet(model.obstacles);
-    for(const b of model.blocks)for(const cell of b.cells)used.add(C.key(...cell));
-    cachedPublicArea=model.boundary.reduce((count,c)=>count+Number(!used.has(C.key(...c))),0)*BASE*BASE/1e6;
+  // 公共区 = 场地总面积（取整）− 各房间面积（各自取整），保证界面上的房间 + 公共区 = 场地总面积。
+  function publicArea(){
+    const site=Math.round(C.areaSqm(model.boundary,BASE));
+    const rooms=model.blocks.reduce((sum,b)=>sum+Math.round(C.areaSqm(b.cells,BASE)),0);
+    cachedPublicArea=Math.max(0,site-rooms);
     return cachedPublicArea;
   }
+  function publicLabelPosition(){
+    const p=model.publicLabel;
+    if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y))return {x:p.x,y:p.y};
+    if(!model.boundary.length)return null;
+    const bb=cellsBox(model.boundary);
+    return {x:(bb.x0+bb.x1)/2*BASE,y:(bb.y0+bb.y1)/2*BASE};
+  }
+  function publicLabelLayout(unitOverride=null){
+    const pos=publicLabelPosition();if(!pos)return null;
+    const unit=unitOverride??annotationUnit(),nameSize=13*unit,areaSize=11.5*unit,lineGap=2.2*unit,padX=6*unit;
+    const nameMid=pos.y-7.4*unit;
+    const areaMid=nameMid+nameSize*.5+lineGap+areaSize*.5;
+    const nameH=nameSize+4.8*unit,areaH=areaSize+4.6*unit;
+    const nameW=roomTextWidth('公共区',nameSize,'600')+padX*2;
+    const areaStr=publicArea()+'㎡';
+    const areaW=roomTextWidth(areaStr,areaSize,'400')+padX*2;
+    return {x:pos.x,y:pos.y,unit,nameSize,areaSize,nameMid,areaMid,nameW,nameH,areaW,areaH,areaStr,
+      nameRect:{x:pos.x-nameW/2,y:nameMid-nameH/2,w:nameW,h:nameH},
+      areaRect:{x:pos.x-areaW/2,y:areaMid-areaH/2,w:areaW,h:areaH}};
+  }
+  function publicLabelAt(wx,wy){
+    const pl=publicLabelLayout();if(!pl)return false;
+    const pad=6/Math.max(view.z,0.001);
+    const hit=(r)=>wx>=r.x-pad&&wx<=r.x+r.w+pad&&wy>=r.y-pad&&wy<=r.y+r.h+pad;
+    return hit(pl.nameRect)||hit(pl.areaRect);
+  }
   function renderStats() {
-    const site = C.areaSqm(model.boundary, BASE);
+    const site = Math.round(C.areaSqm(model.boundary, BASE));
     const pending=planProducts().flatMap(p=>p.rooms.filter(r=>!model.blocks.some(b=>b.id===r.id)));
     let h = pending.length?`<p class="bad">待安装 · ${pending.map(r=>esc(r.name)).join('、')}</p><button class="btn" onclick="document.querySelector('[data-step=&quot;4&quot;]').click()">返回摆房间</button>`:'';
     if(installedLinks.length)h+='<h3>房间连接</h3>'+linkSummary(installedLinks);
     h += `<h3>面积统计</h3><table class="stat">`;
-    h += `<tr><td>场地总面积</td><td>${site.toFixed(1)}㎡</td></tr>`;
+    h += `<tr><td>场地总面积</td><td>${site}㎡</td></tr>`;
     let sum = 0;
     const sorted = model.blocks.slice().sort((a, b) => C.areaSqm(b.cells, BASE) - C.areaSqm(a.cells, BASE));
     for (const b of sorted) {
-      const a = C.areaSqm(b.cells, BASE); sum += a;
-      h += `<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${esc(b.color)};border:1px solid rgba(0,0,0,.25);margin-right:6px"></span>${esc(b.name)}</td><td>${a.toFixed(1)}㎡</td></tr>`;
+      const a = Math.round(C.areaSqm(b.cells, BASE)); sum += a;
+      h += `<tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${esc(b.color)};border:1px solid rgba(0,0,0,.25);margin-right:6px"></span>${esc(b.name)}</td><td>${a}㎡</td></tr>`;
     }
-    h += `<tr class="sum"><td>房间合计</td><td>${sum.toFixed(1)}㎡</td></tr>`;
-    h += `<tr class="sum"><td>公共区</td><td>${publicArea().toFixed(1)}㎡</td></tr>`;
+    h += `<tr class="sum"><td>房间合计</td><td>${sum}㎡</td></tr>`;
+    h += `<tr class="sum"><td>公共区</td><td>${publicArea()}㎡</td></tr>`;
     h += `</table>`;
     if (site > 0) h += `<div class="note" style="margin-top:10px">得房率 ${(sum / site * 100).toFixed(0)}%（房间占场地比例）</div>`;
     if (ui.issues.length) {
@@ -4142,7 +4189,7 @@ grant select on public.fp_projects to anon;`;
     const n=Math.max(0,Math.round(mm));
     return n>=10000?(n/1000).toFixed(2)+' m':n+' mm';
   }
-  function fmtMeasureArea(m2){return (m2<0.01?m2.toFixed(3):m2.toFixed(2))+' ㎡';}
+  function fmtMeasureArea(m2){return Math.round(m2)+' ㎡';}
   function measureLabel(x,y,text,z){
     const u=1/z,font=12*u,padX=9*u,h=25*u;
     let units=0;for(const ch of Array.from(text))units+=ch.codePointAt(0)>255?1.05:.62;
@@ -4868,6 +4915,7 @@ grant select on public.fp_projects to anon;`;
   function applySite(cells) {
     snap();
     model.boundary = cells;
+    model.publicLabel = null;
     const bset = C.cellSet(model.boundary);
     model.openings = model.openings.filter(o => C.insideCellsOfEdge(o.edge, bset).length);
     model.obstacles = model.obstacles.filter(([x, y]) => bset.has(C.key(x, y)));
@@ -4917,6 +4965,13 @@ grant select on public.fp_projects to anon;`;
     }
     if(!ui.calib&&!held&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
       const jump=n=>{if(ui.step!==n){const old={...view};setStep(n);view=old;}};
+      if(ui.step>=4&&!ui.groupPick&&!ui.drawRoom&&!ui.addDoorMark&&publicLabelAt(wx,wy)){
+        const pos=publicLabelPosition();
+        ui.selected=null;ui.selectedText=null;lastTextClick=null;textDrag=null;
+        publicLabelDrag={sx:e.clientX,sy:e.clientY,dx:wx-pos.x,dy:wy-pos.y,ox:pos.x,oy:pos.y,pointerId:e.pointerId,moved:false,prev:model.publicLabel?{x:model.publicLabel.x,y:model.publicLabel.y}:null};
+        if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+        render();return;
+      }
       if(ui.step>=4&&!ui.groupPick&&!ui.drawRoom&&!ui.addDoorMark){
         const hit=textAt(wx,wy);
         if(hit){
@@ -5041,6 +5096,13 @@ grant select on public.fp_projects to anon;`;
     if(ui.doorDrag?.pointerId===e.pointerId)return moveDoorMark(e);
     if(roomResize?.pointerId===e.pointerId)return updateFreeResize(e);
     if(roomDraw?.pointerId===e.pointerId)return updateRoomDraw(e);
+    if(publicLabelDrag?.pointerId===e.pointerId){
+      if(!publicLabelDrag.moved&&Math.hypot(e.clientX-publicLabelDrag.sx,e.clientY-publicLabelDrag.sy)<=4)return;
+      if(!publicLabelDrag.moved){publicLabelDrag.moved=true;snap();if(!model.publicLabel)model.publicLabel={x:publicLabelDrag.ox,y:publicLabelDrag.oy};}
+      const [,,wx,wy]=cellAt(e);
+      model.publicLabel={x:Math.round((wx-publicLabelDrag.dx)/5)*5,y:Math.round((wy-publicLabelDrag.dy)/5)*5};
+      render();return;
+    }
     if(textDrag?.pointerId===e.pointerId){
       if(!textDrag.moved&&Math.hypot(e.clientX-textDrag.sx,e.clientY-textDrag.sy)<=4)return;
       if(!textDrag.moved){textDrag.moved=true;snap();}
@@ -5101,6 +5163,7 @@ grant select on public.fp_projects to anon;`;
     if(ui.doorDrag?.pointerId===e.pointerId){finishDoorDrag();return;}
     if(roomResize?.pointerId===e.pointerId){finishFreeResize(e);return;}
     if(roomDraw?.pointerId===e.pointerId){finishRoomDraw(e);return;}
+    if(publicLabelDrag?.pointerId===e.pointerId){const pd=publicLabelDrag;publicLabelDrag=null;if(pd.moved)refresh();else render();return;}
     if(textDrag?.pointerId===e.pointerId){const td=textDrag;textDrag=null;if(td.moved)refresh();else render();return;}
     if(groupDrag){finishGroupDrag();return;}
     if(roomDrag){
@@ -5237,6 +5300,11 @@ grant select on public.fp_projects to anon;`;
   const dropInteract = () => {
     if(roomDraw){roomDraw=null;ui.roomGhost=null;ui.drawRoom=false;renderBar();render();}
     if(roomResize)cancelFreeResize();
+    if(publicLabelDrag){
+      const pd=publicLabelDrag;publicLabelDrag=null;
+      if(pd.moved){model.publicLabel=pd.prev?{x:pd.prev.x,y:pd.prev.y}:null;if(history.length)history.pop();}
+      render();
+    }
     if(textDrag){
       const td=textDrag;textDrag=null;
       if(td.moved){const t=(model.texts||[]).find(x=>x.id===td.id);if(t){t.x=td.ox;t.y=td.oy;}if(history.length)history.pop();}
