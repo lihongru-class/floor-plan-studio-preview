@@ -258,6 +258,14 @@ body:not([data-phase="4"]) .demoActions{display:none}
 <form method="dialog" autocomplete="off"><b>GitHub 协作者验证</b><p>请输入仅限 floor-plan-studio 仓库、具有 Contents 读写权限的访问令牌。令牌仅发给 GitHub，用完即清除。</p>
 <input type="password" id="writerKey" autocomplete="off" aria-label="GitHub 访问令牌" style="width:100%;padding:10px;margin-bottom:16px" required>
 <button class="btn main" value="ok">确认发布</button> <button class="btn" value="cancel" formnovalidate>取消</button></form></dialog>
+<dialog id="tiltDialog" aria-labelledby="tiltTitle" style="border:none;border-radius:16px;padding:24px 26px;max-width:min(450px,92vw);line-height:1.7;box-shadow:0 20px 60px rgba(0,0,0,.25)">
+  <h2 id="tiltTitle" style="margin:0 0 8px;font-size:20px;color:#17483f">图纸方向倾斜</h2>
+  <p id="tiltText" style="margin:0 0 18px;color:#4e5969;font-size:14px"></p>
+  <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+    <button type="button" class="btn" id="tiltCancel">暂不旋转，继续识别</button>
+    <button type="button" class="btn main" id="tiltConfirm">确认自动旋转</button>
+  </div>
+</dialog>
 <dialog id="cloudDialog" style="border:none;border-radius:16px;padding:24px;width:min(560px,calc(100vw - 28px));max-height:88vh;overflow:auto;line-height:1.65">
   <h3 style="margin:0 0 4px">☁ 云同步设置</h3>
   <p id="cloudHint" style="margin:8px 0 14px;color:#4e5969"></p>
@@ -799,6 +807,56 @@ const Core = (() => {
     return { bg, H: bridge(merge(hRuns), maxGap), V: bridge(merge(vRuns), maxGap) };
   }
 
+  // 底图方向检测：把墨线像素按候选角度投影到横、纵轴。当图中的轴线 / 墙线与图像边缘平行时，
+  // 投影峰会变得最尖，得分最高；返回让图纸摆正所需旋转的角度（度，顺时针为正）及置信度。
+  function detectSkewAngleFromGray(gray, w, h) {
+    const n = w * h;
+    if (!(w > 0 && h > 0) || n < 400) return null;
+    const sample = [], step = Math.max(1, Math.floor(n / 6000));
+    for (let i = 0; i < n; i += step) sample.push(gray[i]);
+    sample.sort((a, b) => a - b);
+    const bg = sample[sample.length >> 1];
+    let pts = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (Math.abs(gray[y * w + x] - bg) > 35) pts.push([x, y]);
+    }
+    if (pts.length < Math.max(40, Math.round(n * 0.0003))) return null;
+    if (pts.length > 70000) { const st = Math.ceil(pts.length / 70000); pts = pts.filter((_, i) => i % st === 0); }
+    const off = Math.ceil(Math.hypot(w, h) / 2) + 3, len = off * 2 + 1, cx = w / 2, cy = h / 2;
+    const scoreAt = a => {
+      const r = a * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
+      const rows = new Float64Array(len), cols = new Float64Array(len);
+      for (let k = 0; k < pts.length; k++) {
+        const dx = pts[k][0] - cx, dy = pts[k][1] - cy;
+        rows[Math.round(dx * sn + dy * c) + off]++;
+        cols[Math.round(dx * c - dy * sn) + off]++;
+      }
+      let sc = 0;
+      for (let i = 0; i < len; i++) sc += rows[i] * rows[i] + cols[i] * cols[i];
+      return sc;
+    };
+    const zero = scoreAt(0);
+    let best = 0, bestScore = zero;
+    const MAX = 30;
+    for (let a = -MAX; a <= MAX + 1e-9; a += 1) {
+      if (Math.abs(a) < 1e-9) continue;
+      const sc = scoreAt(a);
+      if (sc > bestScore) { bestScore = sc; best = a; }
+    }
+    if (best === 0) return { angle: 0, gain: 1, score: zero, zero, points: pts.length };
+    for (let a = best - 1; a <= best + 1 + 1e-9; a += 0.1) {
+      const sc = scoreAt(a);
+      if (sc > bestScore) { bestScore = sc; best = a; }
+    }
+    for (let a = best - 0.12; a <= best + 0.12 + 1e-9; a += 0.02) {
+      const sc = scoreAt(a);
+      if (sc > bestScore) { bestScore = sc; best = a; }
+    }
+    best = Math.round(best * 10) / 10;
+    if (Math.abs(best) < 0.05) best = 0;
+    return { angle: best, gain: bestScore / Math.max(1, zero), score: bestScore, zero, points: pts.length };
+  }
+
   // 尺寸数字通常放在两条尺寸界线之间：横向数字看左右两条竖线，竖向数字看上下两条横线。
   // 只接受完整的整数毫米值；面积里常见的 36.50、36.5㎡ 不能误当成 3650mm 尺寸。
   function parseDimLabel(text) {
@@ -1178,7 +1236,7 @@ const Core = (() => {
     return {box:[x[0],y[0],x[1],y[1]],hits:snapped.filter(Boolean).length,snapped};
   }
   return { doorCandidates, obstacleCandidates, wallContour, wallBox, key, cellSet, components, unitEdges, outlineLoops, loopsToPath, areaSqm, bboxOf, rectCells, rotateCells, lineCells, nearestEdge, expandEdge, insideCellsOfEdge, canPlace, validate, narrowCells,
-    pointInPoly, polygonToCells, polygonArea, orthoPoint, snapPoint, closeOrtho, occupancy, detectLinesFromGray, parseDimLabel, matchScaleFromLines, pickScale, planBBoxFromLines, columnGroups, inferColumnKeys };
+    pointInPoly, polygonToCells, polygonArea, orthoPoint, snapPoint, closeOrtho, occupancy, detectLinesFromGray, detectSkewAngleFromGray, parseDimLabel, matchScaleFromLines, pickScale, planBBoxFromLines, columnGroups, inferColumnKeys };
 })();
 if (typeof window !== 'undefined') window.Core = Core;
 </script>
@@ -1230,7 +1288,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   ];
 
   const HINTS = {
-    1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
+    1: '导入底图后会自动检查图纸方向：如轴线 / 墙线倾斜会弹出提示，确认后自动旋转摆正，再继续识别图上尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
     4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
@@ -2308,12 +2366,14 @@ if (typeof window !== 'undefined') window.Core = Core;
         h += opacityCtrl();
         h += filterCtrl();
         h += `<span class="grp"><button class="btn" id="bRecognize" ${busy?'disabled':''}>${busy?'尺寸识别中…':'重新识别尺寸'}</button></span>`;
+        h += `<span class="grp"><button class="btn" id="bAutoRotate" ${busy?'disabled':''} title="检测轴线 / 墙线倾斜并自动旋转摆正底图">自动旋转</button></span>`;
         h += `<span class="grp"><button class="btn ghost" id="bImgDel">去掉底图</button></span>`;
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 2) {
       h += `<span class="grp"><button class="btn ${ui.calib ? 'on' : 'main'}" id="bCal" title="图纸尺寸标注不清时，在图上点选一条已知长度的线两端，再填写真实长度" ${model.img ? '' : 'disabled'}>手动直尺</button>
         <button class="btn" id="bRecognize" ${!model.img || busy?'disabled':''}>${busy?'尺寸识别中…':'重新识别尺寸'}</button></span>`;
+      if(model.img) h += `<span class="grp"><button class="btn" id="bAutoRotate" ${busy?'disabled':''} title="检测轴线 / 墙线倾斜并自动旋转摆正底图">自动旋转</button></span>`;
       h += `<span class="grp"><label for="bGrid">网格</label><input type="range" id="bGrid" min="300" max="4800" step="300" value="${model.grid}" style="width:160px"><b id="gridV">${model.grid} mm</b></span>`;
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 3) {
@@ -2392,7 +2452,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     if(s<=3){
       const title=['','导入平面底图','核对真实尺寸',ui.obstacleDraft?'校对障碍物':ui.entranceDraft?'校对出入口':'标出场地轮廓'][s];
-      if(s===1)hint.textContent=model.img?'底图已导入：会自动识别图上尺寸并缩放；标注不清时可在下一步用「手动直尺」校准。':'选择 CAD 导出的 PNG 或 JPG 图片；导入后会自动识别图上尺寸并缩放到正确大小。';
+      if(s===1)hint.textContent=model.img?'底图已导入：会自动检查图纸方向、识别图上尺寸并缩放；标注不清时可在下一步用「手动直尺」校准。如需重新摆正，可点「自动旋转」。':'选择 CAD 导出的 PNG 或 JPG 图片；导入后会自动检查图纸方向并识别图上尺寸、缩放到正确大小。';
       if(s===2)hint.textContent=ui.calib?'沿一条已知尺寸线点击两个端点，再填入真实长度。':busy?'正在自动识别图上的尺寸标注…':recognition?.target===model.img&&recognition.status==='fail'?'未能确认尺寸，已保留当前比例。请点「手动直尺」点选一条已知长度。':'底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用「手动直尺」校准。';
       $('panelTitle').textContent=title;
       if(s===2&&model.img)h+=scaleCtrl()+`<span>比例 1 像素 ≈ ${model.img.s.toFixed(2)} mm</span>`;
@@ -2422,6 +2482,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('bImg', () => $('fileImg').click());
     on('bImgDel', () => { snap(); cancelRecognition(); model.img = null; save(); renderBar(); render(); });
     on('bRecognize',()=>{ if(model.img&&!recognition?.busy)retryRecognition(); });
+    on('bAutoRotate', manualAutoRotate);
     on('bFit', () => { fit(); render(); });
     on('bCal', () => {
       if (ui.calib) { ui.calib = null; hint.innerHTML = HINTS[2]; }
@@ -6213,9 +6274,12 @@ grant select on public.fp_projects to anon;`;
 
   // ---------- 智能识别：自动读尺寸 / 判断黑底 CAD ----------
   let recognition=null, recognizeSeq=0, ocrWorkerPromise=null, ocrLog=null, ocrPass=0;
+  let tiltResolve=null, importFlowSeq=0, pendingRotationNote='';
 
   function cancelRecognition() {
     recognizeSeq++; recognition=null; ocrLog=null;
+    importFlowSeq++;
+    closeTiltDialog('cancel');
   }
 
   // 用户拖了底图大小滑块或按了加减，就放弃还在跑的自动识别，避免稍后被覆盖。
@@ -6227,10 +6291,10 @@ grant select on public.fp_projects to anon;`;
     }
   }
 
-  function imageGray(img) {
-    const maxSide = 1600;
-    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  function imageGray(img, maxSide = 1600) {
+    const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    const k = Math.min(1, maxSide / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     const ctx = cv.getContext('2d'); ctx.drawImage(img, 0, 0, w, h);
     const d = ctx.getImageData(0, 0, w, h).data;
@@ -6366,11 +6430,150 @@ grant select on public.fp_projects to anon;`;
     return pick.votes===1&&conf>=85&&pick.total<=2;
   }
 
+  // ---------- 图纸方向倾斜检测 / 自动旋转 ----------
+  const SKEW_MIN_ANGLE = 0.5, SKEW_MIN_GAIN = 1.04;
+  function skewIsTilted(skew) {
+    return !!skew && Math.abs(skew.angle) >= SKEW_MIN_ANGLE && skew.gain >= SKEW_MIN_GAIN;
+  }
+  function closeTiltDialog(value = 'cancel') {
+    const dlg = $('tiltDialog'), resolve = tiltResolve;
+    tiltResolve = null;
+    if (dlg && dlg.open) { try { dlg.close(); } catch (err) {} }
+    if (resolve) resolve(value);
+  }
+  function askTiltRotation(angleDeg) {
+    return new Promise(resolve => {
+      if (tiltResolve) { const prev = tiltResolve; tiltResolve = null; const d = $('tiltDialog'); if (d && d.open) { try { d.close(); } catch (err) {} } prev('cancel'); }
+      const dlg = $('tiltDialog'); if (!dlg) { resolve('cancel'); return; }
+      $('tiltText').textContent = `检测到图纸中的轴线或墙线相对画布边缘倾斜约 ${Math.abs(angleDeg).toFixed(1)}°。确认后将自动旋转底图摆正，再继续执行尺寸识别等自动流程。`;
+      tiltResolve = resolve;
+      $('tiltConfirm').onclick = () => closeTiltDialog('confirm');
+      $('tiltCancel').onclick = () => closeTiltDialog('cancel');
+      dlg.oncancel = e => { e.preventDefault(); closeTiltDialog('cancel'); };
+      try { dlg.showModal(); } catch (err) { closeTiltDialog('cancel'); }
+    });
+  }
+  function loadImageSrc(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('底图读取失败'));
+      img.src = src;
+    });
+  }
+  function imageBackgroundColor(img) {
+    const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    const k = Math.min(1, 80 / Math.max(sw, sh));
+    const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data, r = [], g = [], b = [], a = [];
+    for (let i = 0; i < d.length; i += 4) { r.push(d[i]); g.push(d[i + 1]); b.push(d[i + 2]); a.push(d[i + 3]); }
+    const med = arr => arr.sort((x, y) => x - y)[arr.length >> 1];
+    if (med(a) < 128) return '#ffffff';
+    return `rgb(${med(r)},${med(g)},${med(b)})`;
+  }
+  async function rasterizeUprightImage(img, angleDeg, originalSrc) {
+    const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    const rad = angleDeg * Math.PI / 180, cs = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
+    const nw = Math.max(1, Math.round(sw * cs + sh * sn)), nh = Math.max(1, Math.round(sw * sn + sh * cs));
+    const cv = document.createElement('canvas'); cv.width = nw; cv.height = nh;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = imageBackgroundColor(img); ctx.fillRect(0, 0, nw, nh);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.translate(nw / 2, nh / 2); ctx.rotate(rad); ctx.drawImage(img, -sw / 2, -sh / 2);
+    const mime = /^data:image\/jpe?g/i.test(String(originalSrc || '')) ? 'image/jpeg' : 'image/png';
+    return { src: cv.toDataURL(mime, 0.95), w: nw, h: nh };
+  }
+  // 直接生成摆正后的新底图并替换像素源，后续尺寸识别、门洞识别、圈选柱子都按正向底图继续。
+  function applyUprightImage(target, rotated) {
+    const cx = target.ox + target.w * target.s / 2, cy = target.oy + target.h * target.s / 2;
+    target.src = rotated.src; target.w = rotated.w; target.h = rotated.h;
+    target.ox = cx - rotated.w * target.s / 2; target.oy = cy - rotated.h * target.s / 2;
+    imgCache = target.src;
+  }
+  async function rotateAndContinue(target, img, skew, seq) {
+    recognition = { target, status: 'busy', busy: true, message: '正在自动旋转校正图纸方向…' };
+    if (ui.step <= 2) renderBar();
+    await new Promise(r => setTimeout(r, 20));
+    try {
+      const rotated = await rasterizeUprightImage(img, skew.angle, target.src);
+      if (seq !== importFlowSeq || model.img !== target) return null;
+      applyUprightImage(target, rotated);
+      const up = await loadImageSrc(target.src);
+      if (seq !== importFlowSeq || model.img !== target) return null;
+      pendingRotationNote = `图纸已自动旋转校正 ${Math.abs(skew.angle).toFixed(1)}°`;
+      fit(); refresh();
+      toast(`图纸已自动旋转 ${Math.abs(skew.angle).toFixed(1)}°，继续自动流程…`);
+      return up;
+    } catch (err) {
+      console.warn('图纸自动旋转失败', err);
+      toast('自动旋转失败，继续使用原图');
+      if (seq !== importFlowSeq || model.img !== target) return null;
+      return img;
+    }
+  }
+  async function runImportAutoFlow(img, file) {
+    const target = model.img; if (!target) return;
+    const seq = ++importFlowSeq;
+    let workImg = img, skew = null;
+    recognition = { target, status: 'busy', busy: true, message: '正在检查图纸方向与轴线 / 墙线…' };
+    if (ui.step <= 2) renderBar();
+    await new Promise(r => setTimeout(r, 30));
+    if (seq !== importFlowSeq || model.img !== target) return;
+    try { const pg = imageGray(img, 720); skew = C.detectSkewAngleFromGray(pg.gray, pg.w, pg.h); }
+    catch (err) { console.warn('图纸方向检测失败', err); skew = null; }
+    if (seq !== importFlowSeq || model.img !== target) return;
+    if (skewIsTilted(skew)) {
+      recognition = { target, status: 'info', busy: false, message: `检测到图纸方向倾斜约 ${Math.abs(skew.angle).toFixed(1)}°，请确认是否自动旋转摆正…` };
+      if (ui.step <= 2) renderBar();
+      const decision = await askTiltRotation(skew.angle);
+      if (seq !== importFlowSeq || model.img !== target) return;
+      if (decision === 'confirm') {
+        const up = await rotateAndContinue(target, img, skew, seq);
+        if (seq !== importFlowSeq || model.img !== target) return;
+        if (up) workImg = up;
+      }
+    }
+    if (seq !== importFlowSeq || model.img !== target) return;
+    autoRecognize(workImg);
+  }
+  async function manualAutoRotate() {
+    const target = model.img; if (!target) return;
+    if (recognition?.busy) return toast('正在自动识别，请稍候…');
+    closeTiltDialog('cancel'); const seq = ++importFlowSeq;
+    recognition = { target, status: 'busy', busy: true, message: '正在检查图纸方向与轴线 / 墙线…' };
+    renderBar();
+    await new Promise(r => setTimeout(r, 30));
+    if (seq !== importFlowSeq || model.img !== target) return;
+    let img = null, skew = null;
+    try { img = await loadImageSrc(target.src); const pg = imageGray(img, 720); skew = C.detectSkewAngleFromGray(pg.gray, pg.w, pg.h); }
+    catch (err) { console.warn('自动旋转检测失败', err); }
+    if (seq !== importFlowSeq || model.img !== target) return;
+    if (!img) { recognition = { target, status: 'fail', busy: false, message: '底图读取失败，请重新选择图片。' }; renderBar(); return; }
+    if (!skewIsTilted(skew)) {
+      recognition = { target, status: 'info', busy: false, message: '未检测到明显的图纸倾斜，底图方向保持不变。' };
+      renderBar(); toast('图纸方向正常，无需旋转'); return;
+    }
+    recognition = { target, status: 'info', busy: false, message: `检测到图纸方向倾斜约 ${Math.abs(skew.angle).toFixed(1)}°，请确认是否自动旋转摆正…` };
+    renderBar();
+    const decision = await askTiltRotation(skew.angle);
+    if (seq !== importFlowSeq || model.img !== target) return;
+    if (decision !== 'confirm') {
+      recognition = { target, status: 'info', busy: false, message: '已保留原图纸方向。' };
+      renderBar(); return;
+    }
+    const up = await rotateAndContinue(target, img, skew, seq);
+    if (seq !== importFlowSeq || model.img !== target) return;
+    if (up) autoRecognize(up);
+  }
+
   async function autoRecognize(img) {
     const target=model.img;
     if(!target)return;
     const token=++recognizeSeq;
     const notes=[];
+    if(pendingRotationNote){notes.push(pendingRotationNote);pendingRotationNote='';}
     const show=(message,busy,status)=>{
       if(token!==recognizeSeq||model.img!==target)return;
       recognition={target,message,busy,status};
@@ -6461,17 +6664,21 @@ grant select on public.fp_projects to anon;`;
   // ---------- 文件 ----------
   $('fileImg').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
+    closeTiltDialog('cancel');
+    const flowSeq = ++importFlowSeq;
     const rd = new FileReader();
     rd.onload = () => {
+      if (flowSeq !== importFlowSeq) return;
       const img = new Image();
       img.onload = () => {
+        if (flowSeq !== importFlowSeq) return;
         snap();
         model.img = { src: rd.result, w: img.naturalWidth, h: img.naturalHeight, s: 1, ox: 0, oy: 0, opacity: 0.5, invert: false, gray: false };
         imgCache = rd.result;
         model.img.ox = -img.naturalWidth / 2; model.img.oy = -img.naturalHeight / 2;
         ui.imgFile = f;
         fit(); refresh();
-        autoRecognize(img, f);
+        runImportAutoFlow(img, f);
       };
       img.src = rd.result;
     };
