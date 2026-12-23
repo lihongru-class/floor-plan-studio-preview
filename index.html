@@ -2058,11 +2058,12 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     s += `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="url(#pGrid)"/>`;
 
-    // 场地
+    // 场地底色：轮廓线单独在场景最上层绘制，避免被靠边的房间轮廓盖住。
+    let siteOutlineD = '';
     if (model.boundary.length) {
       // 场地边界永远走直线、直角，不跟着房间的圆角设置变
-      const d = pathOfCells(model.boundary, 0, 'square');
-      s += `<path d="${d}" fill="#fff1ac" fill-opacity=".55" data-site="1" pointer-events="visibleStroke" stroke="${ui.siteFocus&&!opts.noSel?'#2563eb':'#e02020'}" stroke-width="${5 * u}" stroke-linejoin="miter"/>`;
+      siteOutlineD = pathOfCells(model.boundary, 0, 'square');
+      s += `<path d="${siteOutlineD}" fill="#fff1ac" fill-opacity=".55" data-site-fill="1" pointer-events="none" stroke="none"/>`;
     }
     // 房间
     const badBlocks = new Set();
@@ -2232,6 +2233,10 @@ if (typeof window !== 'undefined') window.Core = Core;
       s+=`<text data-site="1" x="${textX}" y="${textY}" font-size="${font}" font-weight="700" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" fill="#163c37" stroke="white" stroke-width="${3*u}" paint-order="stroke">${esc(label)}</text>`;
     }
     s+=dimensionMarkup(u);
+    // 场地轮廓线始终压在房间、文字、标注等基础图形之上；交互用的入口标识和浮层随后绘制。
+    if (siteOutlineD) {
+      s += `<path d="${siteOutlineD}" fill="none" data-site="1" pointer-events="visibleStroke" stroke="${ui.siteFocus&&!opts.noSel?'#2563eb':'#e02020'}" stroke-width="${5 * u}" stroke-linejoin="miter" data-site-outline="1"/>`;
+    }
     // 导出的图片 / 矢量图里也保留入口和出口标识。
     if(opts.noSel){
       const shapes=placed(),offsets=doorMarkerOffsets(shapes);
