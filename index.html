@@ -643,7 +643,96 @@ const Core = (() => {
     return inferred;
   }
 
+  // 大方案每次拖放后都要重新校验；用扁平数值索引代替逐格拼接字符串键，避免扫描全场时产生大量临时对象。
+  let validateScratch=null;
   function validate(model) {
+    const blocks = model.blocks || [], obstacles = model.obstacles || [], openings = model.openings || [];
+    const columns = new Set(model.columnKeys || []);
+    if (!columns.size) for (const k of inferColumnKeys(model)) columns.add(k);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, ok = true;
+    const add = (x, y) => {
+      if (!Number.isInteger(x) || !Number.isInteger(y)) { ok = false; return; }
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    };
+    for (const [x, y] of model.boundary || []) add(x, y);
+    for (const b of blocks) for (const [x, y] of b.cells || []) add(x, y);
+    for (const [x, y] of obstacles) add(x, y);
+    const columnCoords = [];
+    for (const key of columns) {
+      const p = String(key).split(','), x = +p[0], y = +p[1];
+      if (p.length !== 2 || !Number.isInteger(x) || !Number.isInteger(y)) { ok = false; break; }
+      columnCoords.push([x, y]); add(x, y);
+    }
+    const W = ok ? maxX - minX + 1 : 0, H = ok ? maxY - minY + 1 : 0;
+    if (!ok || W <= 0 || H <= 0 || W * H > 4500000) return validateLegacy(model);
+    const N = W * H;
+    let owner, bmask, obsMask, colMask;
+    if(validateScratch&&validateScratch.N===N){
+      ({owner,bmask,obsMask,colMask}=validateScratch);
+      owner.fill(-1);bmask.fill(0);colMask.fill(0);
+      if(obstacles.length)obsMask.fill(0);
+    }else{
+      owner=new Int32Array(N).fill(-1);bmask=new Uint8Array(N);obsMask=new Uint8Array(N);colMask=new Uint8Array(N);
+      validateScratch={N,owner,bmask,obsMask,colMask};
+    }
+    const at = (x, y) => (y - minY) * W + (x - minX);
+    for (const [x, y] of model.boundary || []) bmask[at(x, y)] = 1;
+    for (const [x, y] of obstacles) obsMask[at(x, y)] = 1;
+    for (const [x, y] of columnCoords) colMask[at(x, y)] = 1;
+    const issues = [], overlapPairs = new Map();
+    for (let bi = 0; bi < blocks.length; bi++) {
+      for (const [x, y] of blocks[bi].cells || []) {
+        const id = at(x, y), prev = owner[id];
+        if (prev < 0) { owner[id] = bi; continue; }
+        if (prev === bi) continue;
+        const pk = prev * 100000 + bi;
+        let it = overlapPairs.get(pk);
+        if (!it) { it = { otherIndex: prev, blockIndex: bi, cells: [] }; overlapPairs.set(pk, it); }
+        it.cells.push([x, y]);
+      }
+    }
+    for (const it of overlapPairs.values()) {
+      const other = blocks[it.otherIndex], b = blocks[it.blockIndex];
+      issues.push({ type: 'overlap', cells: it.cells, blockId: b.id, blockIds: [other.id, b.id], message: '「' + (b?.name || '房间') + '」和「' + (other?.name || '房间') + '」重叠了' });
+    }
+    const hasB = (model.boundary || []).length > 0;
+    if (hasB) for (const b of blocks) {
+      const out = [];
+      for (const [x, y] of b.cells || []) if (!bmask[at(x, y)]) out.push([x, y]);
+      if (out.length) issues.push({ type: 'outside', cells: out, blockId: b.id, message: '「' + b.name + '」超出了场地' });
+    }
+    if (openings.length) {
+      const bset = cellSet(model.boundary);
+      for (const o of openings) {
+        const blocked = insideCellsOfEdge(o.edge, bset).filter(([x, y]) => owner[at(x, y)] >= 0);
+        if (blocked.length) issues.push({ type: 'blocked', cells: blocked, openingId: o.id, message: o.kind + '被挡住了' });
+      }
+    }
+    const groups = columns.size ? columnGroups(columns) : [];
+    for (let bi = 0; bi < blocks.length; bi++) {
+      const b = blocks[bi], cells = b.cells || [];
+      let plain = null;
+      if (obstacles.length) for (const [x, y] of cells) {
+        const id = at(x, y);
+        if (obsMask[id] && !colMask[id]) { if (!plain) plain = []; plain.push([x, y]); }
+      }
+      const insideColumns = [], coversColumns = b.rule ? !!b.rule.columns : b.columns !== false;
+      if (!coversColumns && groups.length) {
+        const bb = bboxOf(cells); let members = null;
+        for (const group of groups) {
+          const gb = bboxOf(group);
+          if (gb.x0 > bb.x0 && gb.x1 < bb.x1 && gb.y0 > bb.y0 && gb.y1 < bb.y1) {
+            if (!members) members = new Set(cells.map(([x, y]) => at(x, y)));
+            for (const [x, y] of group) if (members.has(at(x, y))) insideColumns.push([x, y]);
+          }
+        }
+      }
+      const hit = (plain || []).concat(insideColumns);
+      if (hit.length) issues.push({ type: 'obstacle', cells: hit, blockId: b.id, message: (!coversColumns && insideColumns.length && !(plain && plain.length)) ? '「' + b.name + '」内部有柱子' : '「' + b.name + '」与障碍物重叠' });
+    }
+    return issues;
+  }
+  function validateLegacy(model) {
     const issues = [];
     const bset = cellSet(model.boundary), hasB = model.boundary.length > 0;
     const occ = occupancy(model, null);
@@ -1263,7 +1352,7 @@ const Core = (() => {
     return {box:[x[0],y[0],x[1],y[1]],hits:snapped.filter(Boolean).length,snapped};
   }
   return { doorCandidates, obstacleCandidates, wallContour, wallBox, key, cellSet, components, unitEdges, outlineLoops, loopsToPath, areaSqm, bboxOf, rectCells, rotateCells, lineCells, nearestEdge, expandEdge, insideCellsOfEdge, canPlace, validate, narrowCells,
-    pointInPoly, polygonToCells, polygonArea, orthoPoint, snapPoint, closeOrtho, occupancy, detectLinesFromGray, detectSkewAngleFromGray, parseDimLabel, matchScaleFromLines, pickScale, planBBoxFromLines, columnGroups, inferColumnKeys };
+    pointInPoly, polygonToCells, polygonArea, orthoPoint, snapPoint, closeOrtho, occupancy, validateLegacy, detectLinesFromGray, detectSkewAngleFromGray, parseDimLabel, matchScaleFromLines, pickScale, planBBoxFromLines, columnGroups, inferColumnKeys };
 })();
 if (typeof window !== 'undefined') window.Core = Core;
 </script>
@@ -1559,7 +1648,25 @@ if (typeof window !== 'undefined') window.Core = Core;
       tx.onabort=()=>reject(tx.error);
     });
   }
+  let saveTimer=null,saveIdle=null;
+  function cancelScheduledSave(){
+    if(saveTimer){clearTimeout(saveTimer);saveTimer=null;}
+    if(saveIdle!==null&&window.cancelIdleCallback){try{cancelIdleCallback(saveIdle);}catch(err){}saveIdle=null;}
+  }
+  // 拖放、缩放等连续编辑结束后稍等片刻再持久化，先让画布把结果画出来；期间再次编辑会合并这一次保存。
+  function scheduleSave(delay=120){
+    if(!active)return;
+    syncActiveScheme();
+    cancelScheduledSave();
+    saveTimer=setTimeout(()=>{
+      saveTimer=null;
+      const run=()=>{saveIdle=null;save().catch(()=>{});};
+      if(window.requestIdleCallback)saveIdle=requestIdleCallback(run,{timeout:220});
+      else run();
+    },delay);
+  }
   async function save(){
+    cancelScheduledSave();
     if(!active)return true;
     syncActiveScheme();
     const seq=++revision;
@@ -2232,7 +2339,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         for (const [x, y] of ui.ghost.cells)
           s += `<rect x="${x * g}" y="${y * g}" width="${g}" height="${g}" fill="${ok ? '#2f6bff' : '#ff3b30'}" opacity=".28"/>`;
       } else {
-        const bb = C.bboxOf(ui.ghost.cells);
+        const bb = ui.ghost.bb || C.bboxOf(ui.ghost.cells);
         s += `<rect x="${bb.x0 * g}" y="${bb.y0 * g}" width="${(bb.x1 - bb.x0) * g}" height="${(bb.y1 - bb.y0) * g}" fill="${ok ? '#00b42a' : '#ff3b30'}" opacity=".22" stroke="${ok ? '#00b42a' : '#ff3b30'}" stroke-width="${2.5 * u}" stroke-dasharray="${7 * u} ${5 * u}"/>`;
       }
     }
@@ -3659,8 +3766,15 @@ grant select on public.fp_projects to anon;`;
     check();save();renderBar();renderLib();render();
     toast(`已建立走廊「${block.name}」，可像房间一样选中和编辑`);
   }
+  let routeMaskCache=null;
   function routeMask(){
-    return model.boundary.length?siteMask(false,null,true):null;
+    if(!model.boundary.length)return null;
+    const free=[];for(const b of model.blocks)if(!b.rule)free.push(b);
+    const c=routeMaskCache;
+    if(c&&c.boundary===model.boundary&&c.obstacles===model.obstacles&&c.openings===model.openings&&c.columns===model.columnKeys&&c.bl===model.boundary.length&&c.ol===(model.obstacles||[]).length&&c.pl===(model.openings||[]).length&&c.cl===(model.columnKeys||[]).length&&c.free.length===free.length&&free.every((b,i)=>c.free[i].block===b&&c.free[i].cells===b.cells))return c.mask;
+    const mask=siteMask(false,null,true);
+    routeMaskCache={boundary:model.boundary,obstacles:model.obstacles,openings:model.openings,columns:model.columnKeys,bl:model.boundary.length,ol:(model.obstacles||[]).length,pl:(model.openings||[]).length,cl:(model.columnKeys||[]).length,free:free.map(b=>({block:b,cells:b.cells})),mask};
+    return mask;
   }
   function editProduct(product) {
     editing=product?structuredClone(product):{id:uid(),name:'',rooms:[blankRoom(0)]};
@@ -3841,10 +3955,17 @@ grant select on public.fp_projects to anon;`;
     const xs=new Set(),ys=new Set();
     if(model.boundary.length){
       if(boundarySnapCache?.cells!==model.boundary){
+        const bb=C.bboxOf(model.boundary),bx0=bb.x0,by0=bb.y0,BW=Math.max(1,bb.x1-bb.x0),BH=Math.max(1,bb.y1-bb.y0);
+        const mask=new Uint8Array(BW*BH);
+        for(const [x,y] of model.boundary){const ix=x-bx0,iy=y-by0;if(ix>=0&&ix<BW&&iy>=0&&iy<BH)mask[iy*BW+ix]=1;}
         const bx=new Set(),by=new Set();
-        for(const e of C.unitEdges(model.boundary)){
-          if(e[0]===e[2])bx.add(e[0]);else by.add(e[1]);
-        }
+        for(let iy=0;iy<BH;iy++){const row=iy*BW;for(let ix=0;ix<BW;ix++){
+          if(!mask[row+ix])continue;
+          if(ix===0||!mask[row+ix-1])bx.add(bx0+ix);
+          if(ix===BW-1||!mask[row+ix+1])bx.add(bx0+ix+1);
+          if(iy===0||!mask[row-BW+ix])by.add(by0+iy);
+          if(iy===BH-1||!mask[row+BW+ix])by.add(by0+iy+1);
+        }}
         boundarySnapCache={cells:model.boundary,xs:[...bx],ys:[...by]};
       }
       for(const x of boundarySnapCache.xs)xs.add(x);
@@ -4619,6 +4740,23 @@ grant select on public.fp_projects to anon;`;
     bindSchemeBar();
   }
 
+  // 仅改变选中 / 拿起状态时，直接更新产品树与房间列表的选中样式，避免重建整个左侧面板。
+  function syncLibrarySelection(){
+    if(ui.step!==4)return;
+    const chosen=new Set([ui.selected,held?.s.r.id].filter(Boolean));
+    document.querySelectorAll('#lib .productTree .roomChild').forEach(b=>{
+      const parts=b.dataset.treeRoom.split(':').map(Number);
+      const room=products[parts[0]]?.rooms?.[parts[1]];if(!room)return;
+      const on=chosen.has(room.id),installed=model.blocks.some(x=>x.id===room.id);
+      b.classList.toggle('chosen',on);
+      const sm=b.querySelector('small');if(sm)sm.textContent=installed?(on?'已安装 · 选择中':'已安装 · 点击移动'):'点击摆放';
+    });
+    const p=activePlanProduct();if(p){
+      document.querySelectorAll('#lib .roomPick').forEach(b=>{
+        const room=p.rooms[+b.dataset.room];if(room)b.classList.toggle('chosen',chosen.has(room.id));
+      });
+    }
+  }
   function renderLib(){
     if(ui.step===4)renderProducts();
     else if(ui.step===5)renderStats();
@@ -4690,8 +4828,11 @@ grant select on public.fp_projects to anon;`;
     pruneGroups();
     ui.issues=C.validate(model);
     publicArea(true);
-    const allRooms=placed(),mask=routeMask();
-    installedLinks=planProducts().flatMap(p=>planLinks(p,allRooms,mask,true));
+    const planList=planProducts();
+    if(planList.length){
+      const allRooms=placed(),mask=routeMask();
+      installedLinks=planList.flatMap(p=>planLinks(p,allRooms,mask,true));
+    } else installedLinks=[];
     for(const item of installedLinks)if(item.blocked||item.needsCorridor)ui.issues.push({cells:[],message:linkLabel(item)+' · '+item.state});
   }
   function refresh() {
@@ -4701,7 +4842,7 @@ grant select on public.fp_projects to anon;`;
       clearTimeout(toastTimer);toastEl.classList.remove('show');
     }
     floatMenuKey='';
-    save(); renderBar(); renderLib(); render();
+    scheduleSave(); renderBar(); renderLib(); render();
     scheduleCorridorPrompt();
   }
 
@@ -5578,15 +5719,15 @@ grant select on public.fp_projects to anon;`;
           lastFreeClick={id:b.id,time:now,x:e.clientX,y:e.clientY};
           if(isDouble){
             lastFreeClick=null;drag=null;ui.ghost=null;
-            renderLib();render();
+            syncLibrarySelection();render();
             const rx=e.clientX,ry=e.clientY;
             // 等这次点击的抬起/聚焦结束后再打开输入框，避免被紧随其后的 blur 关闭。
             setTimeout(()=>{if(model.blocks.includes(b)&&!namebox.classList.contains('show'))startRename(b,rx,ry);},0);
             return;
           }
-          drag={block:b,sx:e.clientX,sy:e.clientY,offx:cx-C.bboxOf(b.cells).x0,offy:cy-C.bboxOf(b.cells).y0};
+          drag={block:b,sx:e.clientX,sy:e.clientY,offx:cx-cellsBox(b.cells).x0,offy:cy-cellsBox(b.cells).y0,placeCheck:null,ghostDx:0,ghostDy:0};
         }
-        renderLib();render();return;
+        syncLibrarySelection();render();return;
       }
       if(e.target.closest('[data-site]')&&ui.step!==3){
         jump(3);ui.siteFocus=true;render();return;
@@ -5745,7 +5886,7 @@ grant select on public.fp_projects to anon;`;
     if(wand.active && wand.active.id===e.pointerId) {
       drawWax(e); wand.active=null; recognizeBrush(); return;
     }
-    if (panning) { panning = null; save(); return; }
+    if (panning) { panning = null; scheduleSave(); return; }
     if (drag && drag.preset) {
       const p = drag.preset, over = e.clientX < stage.getBoundingClientRect().left;
       if (drag.moved && !over && ui.ghost) {
@@ -5761,7 +5902,11 @@ grant select on public.fp_projects to anon;`;
     if (drag && drag.block) {
       const b = drag.block;
       if (drag.moved && ui.ghost) {
-        if (ui.ghost.ok) { b.cells = ui.ghost.cells; refresh(); }
+        if (ui.ghost.ok) {
+          const ghost = ui.ghost;
+          b.cells = ghost.kind === 'offset' ? ghost.sourceCells.map(([x, y]) => [x + ghost.dx, y + ghost.dy]) : ghost.cells;
+          refresh();
+        }
         else { history.pop(); toast(ui.ghost.reason || '这里放不下'); render(); }
       }
       drag = null; ui.ghost = null; render(); return;
@@ -5916,6 +6061,40 @@ grant select on public.fp_projects to anon;`;
     const w = Math.max(1, Math.round(p.w / BASE)), h = Math.max(1, Math.round(p.h / BASE));
     return C.rectCells(cx - Math.floor(w / 2), cy - Math.floor(h / 2), w, h);
   }
+  // 拖动时只建一次碰撞索引，之后每帧只检查移动房间自身的格子，避免重复扫描全场地。
+  function buildFastPlaceCheck(ignoreId, allowColumns = false) {
+    const bset = cellsSet(model.boundary), hasB = model.boundary.length > 0;
+    const bb = C.bboxOf(model.boundary), W = Math.max(1, bb.x1 - bb.x0), H = Math.max(1, bb.y1 - bb.y0);
+    const occ = new Uint8Array(W * H);
+    const inside = (x, y) => x >= bb.x0 && x < bb.x1 && y >= bb.y0 && y < bb.y1;
+    for (const o of model.blocks) {
+      if (o.id === ignoreId) continue;
+      for (const [x, y] of o.cells) if (inside(x, y)) occ[(y - bb.y0) * W + (x - bb.x0)] = 1;
+    }
+    const columns = allowColumns ? new Set((model.columnKeys && model.columnKeys.length) ? model.columnKeys : C.inferColumnKeys(model)) : null;
+    const obs = new Set();
+    for (const [x, y] of (model.obstacles || [])) {
+      const k = x + ',' + y;
+      if (columns && columns.has(k)) continue;
+      obs.add(k);
+    }
+    const openCells = new Map();
+    if ((model.openings || []).length) for (const o of model.openings) {
+      for (const [x, y] of C.insideCellsOfEdge(o.edge, bset)) openCells.set(x + ',' + y, o.kind);
+    }
+    return { bset, hasB, bb, W, occ, obs, openCells, allowColumns };
+  }
+  function fastCanPlace(check, cells, dx = 0, dy = 0) {
+    for (const [x, y] of cells) {
+      const tx = x + dx, ty = y + dy, k = tx + ',' + ty;
+      if (check.hasB && !check.bset.has(k)) return { ok: false, reason: '超出场地范围了' };
+      if (check.obs.has(k)) return { ok: false, reason: check.allowColumns ? '这里有障碍物' : '这里有柱子 / 障碍物' };
+      if (tx >= check.bb.x0 && tx < check.bb.x1 && ty >= check.bb.y0 && ty < check.bb.y1 && check.occ[(ty - check.bb.y0) * check.W + (tx - check.bb.x0)]) return { ok: false, reason: '和别的房间撞上了' };
+      const opening = check.openCells.get(k);
+      if (opening) return { ok: false, reason: '挡住了' + opening };
+    }
+    return { ok: true };
+  }
   function updateGhostFromPreset(e, p) {
     const r = stage.getBoundingClientRect();
     if (e.clientX < r.left) { ui.ghost = null; renderSoon(); return; }
@@ -5923,17 +6102,21 @@ grant select on public.fp_projects to anon;`;
     const res = stampCells(cx, cy, p);
     if (!res) { ui.ghost = null; renderSoon(); return; }
     if (res.opening) { ui.ghost = { cells: C.insideCellsOfEdge(res.opening, C.cellSet(model.boundary)), ok: true, opening: res.opening }; renderSoon(); return; }
-    const chk = C.canPlace(res, model, null);
+    if (drag && !drag.placeCheck) drag.placeCheck = buildFastPlaceCheck(null, false);
+    const chk = drag && drag.placeCheck ? fastCanPlace(drag.placeCheck, res) : C.canPlace(res, model, null);
     ui.ghost = { cells: res, ok: chk.ok, reason: chk.reason, preset: p };
     renderSoon();
   }
   function updateGhostFromBlock(e, b, d) {
     const [cx, cy] = cellAt(e);
-    const bb = C.bboxOf(b.cells);
+    const bb = cellsBox(b.cells);
     const nx = cx - d.offx, ny = cy - d.offy;
-    const cells = b.cells.map(([x, y]) => [x - bb.x0 + nx, y - bb.y0 + ny]);
-    const chk = C.canPlace(cells, model, b.id, !b.rule && b.columns !== false);
-    ui.ghost = { cells, ok: chk.ok, reason: chk.reason };
+    const dx = nx - bb.x0, dy = ny - bb.y0;
+    if (dx === d.ghostDx && dy === d.ghostDy) return;
+    d.ghostDx = dx; d.ghostDy = dy;
+    if (!d.placeCheck) d.placeCheck = buildFastPlaceCheck(b.id, !b.rule && b.columns !== false);
+    const chk = fastCanPlace(d.placeCheck, b.cells, dx, dy);
+    ui.ghost = { kind: 'offset', sourceCells: b.cells, dx, dy, bb: { x0: bb.x0 + dx, y0: bb.y0 + dy, x1: bb.x1 + dx, y1: bb.y1 + dy }, ok: chk.ok, reason: chk.reason };
     renderSoon();
   }
   function placeStamp(cx, cy, p) {
