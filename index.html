@@ -230,6 +230,27 @@ body:not([data-phase="4"]) .demoActions{display:none}
 #schemeBar .schemeCopy{margin-left:auto;color:#155e54}
 #bar .schemeCheck{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#294b43;white-space:nowrap;cursor:pointer}
 #bar .schemeCheck input{width:auto;margin:0;accent-color:#10665b}
+.productRow.productTree{display:grid;grid-template-columns:minmax(92px,.88fr) minmax(0,1.35fr);gap:8px;align-items:start;padding:10px 0}
+.productTree .productMain{min-width:0;display:flex;flex-direction:column;gap:5px}
+.productTree .pick{display:block;width:100%;min-width:0;padding:7px 5px;border-radius:8px;line-height:1.35}
+.productTree .pick b{display:block;font-size:13px;overflow-wrap:anywhere}
+.productTree .pick small{font-size:11px;margin-top:2px}
+.productTree .productActions{display:flex;gap:4px;flex-wrap:wrap}
+.productTree .productActions .btn{padding:3px 7px;min-height:26px;font-size:11px;border-radius:6px}
+.productTree .productRooms{display:flex;flex-direction:column;gap:5px;min-width:0;padding-left:8px;border-left:1px dashed #bfd6cf;position:relative}
+.productTree .productRooms::before{content:"";position:absolute;left:-3px;top:14px;width:5px;height:5px;border-radius:50%;background:#9cc4ba}
+.productTree .roomChild{display:flex;align-items:center;gap:6px;width:100%;min-width:0;padding:5px 6px;border:1px solid #dde8e5;border-radius:7px;background:#fff;color:#163c37;font:inherit;text-align:left;cursor:pointer;line-height:1.3}
+.productTree .roomChild:hover{background:#edf8f4;border-color:#9bcdbf}
+.productTree .roomChild.chosen{background:#e6f5f0;border-color:#2b8a78;box-shadow:inset 0 0 0 1px #2b8a78}
+.productTree .roomChild i{flex:0 0 12px;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.2)}
+.productTree .roomChild span{display:block;flex:1;min-width:0}
+.productTree .roomChild b{display:block;font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.productTree .roomChild small{display:block;font-size:10.5px;color:#6a7d78;margin-top:1px}
+@media(max-width:720px){
+  .productRow.productTree{grid-template-columns:1fr}
+  .productTree .productRooms{border-left:0;padding-left:0;flex-direction:row;flex-wrap:wrap}
+  .productTree .productRooms::before{display:none}
+}
 </style>
 </head>
 <body><style>
@@ -265,6 +286,12 @@ body:not([data-phase="4"]) .demoActions{display:none}
     <button type="button" class="btn" id="tiltCancel">暂不旋转，继续识别</button>
     <button type="button" class="btn main" id="tiltConfirm">确认自动旋转</button>
   </div>
+</dialog>
+<dialog id="portDialog" aria-labelledby="portDialogTitle" style="border:none;border-radius:16px;padding:24px 26px;max-width:min(450px,92vw);width:min(450px,92vw);line-height:1.7;box-shadow:0 20px 60px rgba(0,0,0,.25)">
+  <h2 id="portDialogTitle" style="margin:0 0 8px;font-size:19px;color:#17483f"></h2>
+  <p id="portDialogText" style="margin:0 0 14px;color:#4e5969;font-size:14px"></p>
+  <div id="portDialogChoices" role="list" style="display:flex;flex-direction:column;gap:8px;margin:0 0 16px"></div>
+  <div style="display:flex;justify-content:flex-end"><button type="button" class="btn" id="portDialogCancel">暂不添加</button></div>
 </dialog>
 <dialog id="cloudDialog" style="border:none;border-radius:16px;padding:24px;width:min(560px,calc(100vw - 28px));max-height:88vh;overflow:auto;line-height:1.65">
   <h3 style="margin:0 0 4px">☁ 云同步设置</h3>
@@ -1291,7 +1318,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动检查图纸方向：如轴线 / 墙线倾斜会弹出提示，确认后自动旋转摆正，再继续识别图上尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；产品清单右边一列可直接点某间房单独摆放。也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。摆放后点击入口 / 出口标签，可按房间属性中添加已配置连接的房间（公共区除外）。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。多个方案时可在「导出方案」勾选单个或同时勾选多个，多选会合并成一张带方案标题的总图。空白处右键可量尺寸、量面积、创建房间或文字标注。'
   };
   // 操作说明可折叠，并把选择记在本机：下次打开或切换步骤都保持同样的折叠状态。
@@ -2440,7 +2467,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         ?'创建房间：在画布上按住鼠标拖动，框选房间范围后松开即可建立；Esc 取消。创建后可拖动边角手柄自由拉伸、双击改名，右键打开属性面板。'
         :ui.addDoorMark
           ?(isFreeBlock(doorBlock)?'添加'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'位置：在画布上点选这间房任意一条边上的点即可放置；放置后可拖动调整，按 Esc 取消。':'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。')
-          :'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。淡黄色为公共区。';
+          :'选择产品后自动排布，或按清单逐间摆放；产品清单右边一列可直接点某间房单独摆放。房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。摆放后点击入口 / 出口标签，可按房间属性中添加已配置连接的房间（公共区除外）。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。淡黄色为公共区。';
       h=`<button class="btn ${ui.drawRoom?'on':''}" id="createRoom" aria-pressed="${ui.drawRoom}">＋ 创建房间</button><button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>`;
     } else if (s === 5) {
       const pf=model.printFrame;
@@ -4139,6 +4166,29 @@ grant select on public.fp_projects to anon;`;
       if(auto)toast('这次未找到完整排法，请逐间尝试旋转或调整产品尺寸');
     }
   }
+  // 从产品树的第二列 / 连接弹窗直接选择某一间房：仍然走与产品库房间按钮完全相同的 pickup 流程。
+  async function pickLibraryRoom(productId, roomId) {
+    if (!model.boundary.length) return toast('请先在第 3 步确认场地');
+    const item = products.find(p => p.id === productId); if (!item) return;
+    if (groupOfRoom(roomId)) return toast('该房间已与别的房间成组，请先解组再单独移动');
+    if (!await autoSaveBeforeSwitch()) return;
+    if (groupOfRoom(roomId)) return toast('该房间已与别的房间成组，请先解组再单独移动');
+    snap();
+    held = null; ui.selected = null; ui.groupPick = null; ui.doorDrag = null; ui.addDoorMark = null;
+    let target = model.products.find(p => p.id === productId);
+    if (!target) {
+      target = structuredClone(item);
+      model.products.push(target);
+      model.activeProductId = target.id;
+      refresh();
+    } else {
+      model.activeProductId = target.id;
+      save();
+    }
+    const room = target.rooms.find(r => r.id === roomId); if (!room) return;
+    pickup(room);
+    toast(`已选择「${room.name}」，在场地内点一下或拖动摆放`);
+  }
   function pickup(r,turn,mirrored,autoInstall=false){
     if(!model.boundary.length)return;
     if(groupOfRoom(r.id))return toast('该房间已与别的房间成组，请先解组再单独移动');
@@ -4217,7 +4267,7 @@ grant select on public.fp_projects to anon;`;
     const id=el.dataset.doorBlock,key=el.dataset.doorKey,index=+el.dataset.doorIndex;
     const b=model.blocks.find(x=>x.id===id);if(!b)return false;
     ui.selected=id;ui.addDoorMark=null;
-    ui.doorDrag={id,key,index,pointerId:e.pointerId,started:false};
+    ui.doorDrag={id,key,index,pointerId:e.pointerId,started:false,startX:e.clientX,startY:e.clientY};
     e.preventDefault();
     if(e.isTrusted)svg.setPointerCapture(e.pointerId);
     renderBar();render();
@@ -4229,6 +4279,7 @@ grant select on public.fp_projects to anon;`;
     const s=shapeForBlock(b);
     const [,,wx,wy]=cellAt(e);
     if(!d.started){
+      if(Math.hypot(e.clientX-d.startX,e.clientY-d.startY)<=4)return;
       d.started=true;snap();
       if(!b.doors)b.doors={};
       for(const k of ['entry','exit'])if(Array.isArray(b.doors[k])&&b.doors[k].length>1)b.doors[k]=b.doors[k].slice(0,1);
@@ -4245,7 +4296,12 @@ grant select on public.fp_projects to anon;`;
   function finishDoorDrag(){
     if(!ui.doorDrag)return;
     const d=ui.doorDrag;ui.doorDrag=null;
-    if(d.started)refresh();else {renderBar();render();}
+    if(d.started)refresh();
+    else {
+      renderBar();render();
+      // 等这次点击的抬起 / 焦点处理完成后再弹出连接建议。
+      setTimeout(()=>{if(ui.step===4)openPortConnectionPrompt(d.id,d.key);},0);
+    }
   }
   function startAddDoor(b,key){
     const sb=isFreeBlock(b)?freeShape(b):placed().find(x=>x.r.id===b.id);
@@ -4446,12 +4502,74 @@ grant select on public.fp_projects to anon;`;
       });
     }
   }
+  // 根据产品属性里已填好的连接，返回某个入口/出口标签可以连接的房间；公共区不在 room links 里，自然被排除。
+  function portLinkedRooms(roomId, key) {
+    const p = planProductForRoom(roomId); if (!p) return [];
+    const seen = new Set(), out = [];
+    for (const pair of edgesOf(p)) {
+      for (let i = 0; i < 2; i++) {
+        const [id, k] = pair[i];
+        if (id !== roomId || k !== key) continue;
+        const [otherId, otherKey] = pair[1 - i];
+        if (!otherId || otherId === 'public' || otherId === roomId || seen.has(otherId)) continue;
+        const r = p.rooms.find(x => x.id === otherId); if (!r) continue;
+        seen.add(otherId);
+        out.push({ productId: p.id, roomId: r.id, name: r.name, color: r.color, otherKey, installed: model.blocks.some(b => b.id === r.id) });
+      }
+    }
+    return out;
+  }
+  function openPortConnectionPrompt(roomId, key) {
+    const b = model.blocks.find(x => x.id === roomId); if (!b || !b.rule) return;
+    const p = planProductForRoom(roomId); if (!p) return;
+    const candidates = portLinkedRooms(roomId, key); if (!candidates.length) return;
+    const dlg = $('portDialog'); if (!dlg) return;
+    const sourceName = b.name || planRoomName(roomId);
+    const open = candidates.filter(c => !c.installed);
+    const title = $('portDialogTitle'), text = $('portDialogText'), choices = $('portDialogChoices');
+    if (open.length === 1) title.textContent = `是否添加「${open[0].name}」？`;
+    else title.textContent = key === 'exit' ? '出口可连接的房间' : '入口可连接的房间';
+    if (!open.length) text.textContent = `「${sourceName}」的${portNames[key]}已配置连接以下房间，当前都已安装：`;
+    else if (open.length === 1) text.textContent = key === 'exit'
+      ? `「${sourceName}」的出口在房间属性中连接到「${open[0].name}」。要直接添加并摆放它吗？`
+      : `「${sourceName}」的入口在房间属性中连接到「${open[0].name}」。要直接添加并摆放它吗？`;
+    else text.textContent = `按照产品「${p.name}」的房间属性，点击「${sourceName}」的${portNames[key]}可连接以下房间：`;
+    choices.innerHTML = '';
+    for (const c of candidates) {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'btn' + (c.installed ? '' : ' main'); btn.disabled = c.installed;
+      btn.style.cssText = 'justify-content:flex-start;text-align:left;display:flex;align-items:center;gap:8px';
+      const dot = document.createElement('i');
+      dot.style.cssText = `display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid rgba(0,0,0,.18);background:${c.color || '#a9c6f2'};flex:0 0 auto`;
+      const label = document.createElement('span');
+      label.textContent = (c.installed ? '已安装 · ' : '') + c.name + (c.installed ? '' : ' · 添加并摆放');
+      btn.append(dot, label);
+      if (!c.installed) btn.onclick = () => { dlg.close(); pickLibraryRoom(c.productId, c.roomId); };
+      choices.append(btn);
+    }
+    $('portDialogCancel').onclick = () => dlg.close();
+    try { dlg.showModal(); } catch (err) {}
+  }
   function renderProducts(){
     const p=activePlanProduct();
     const list=placed();
     const done=p?list.filter(s=>p.rooms.some(r=>r.id===s.r.id)).length:0;
+    const tree=products.map((item,i)=>{
+      const planP=planProducts().find(x=>x.id===item.id);
+      return `<div class="productRow productTree" data-product-row="${i}">
+        <div class="productMain">
+          <button type="button" class="pick ${p?.id===item.id?'chosen':''}" data-pick="${i}" title="选择「${esc(item.name)}」"><b>${esc(item.name)}</b><small>${item.rooms.length} 间必配房间${planP?' · 已加入方案':''}</small></button>
+          <div class="productActions"><button type="button" class="btn sm" data-edit="${i}">编辑</button><button type="button" class="btn sm" data-copy-product="${i}">副本</button><button type="button" class="btn sm" data-del="${i}" style="color:#b42318" title="删除产品">删除</button></div>
+        </div>
+        <div class="productRooms" role="group" aria-label="${esc(item.name)}的房间">${item.rooms.map((r,j)=>{
+          const installed=!!planP&&model.blocks.some(b=>b.id===r.id);
+          const chosen=held?.s.r.id===r.id||ui.selected===r.id;
+          return `<button type="button" class="roomChild ${chosen?'chosen':''}" data-tree-room="${i}:${j}" title="${esc(r.name)} · ${sizeLabel(r)} · 点击直接选择摆放"><i style="background:${esc(r.color||'#a9c6f2')}"></i><span><b>${esc(r.name)}</b><small>${installed?(chosen?'已安装 · 选择中':'已安装 · 点击移动'):'点击摆放'}</small></span></button>`;
+        }).join('')}</div>
+      </div>`;
+    }).join('');
     lib.innerHTML=`${schemeBarMarkup()}<h2>产品库</h2><button class="btn main wide" id="createProduct">＋ 创建产品</button>
-      ${products.map((item,i)=>`<div class="productRow"><button class="pick" data-pick="${i}">${esc(item.name)}<small>${item.rooms.length} 间必配房间${planProducts().some(p=>p.id===item.id)?' · 已加入方案':''}</small></button><button class="btn sm" data-edit="${i}">编辑</button><button class="btn sm" data-copy-product="${i}">创建副本</button><button class="btn sm" data-del="${i}" style="color:#b42318" title="删除产品">删除</button></div>`).join('')}
+      ${tree}
       ${!products.length?'<p>先创建产品，填写配套房间的尺寸和连接方式。保存后，销售就可以在这台设备上选用。</p>':''}
       ${p?`<h2>${esc(p.name)}</h2><p>已安装 ${done} / ${p.rooms.length} 间 · 绿色箭头为入口，橙色箭头为出口，金色箭头通向公共区${planProducts().length>1?` · 方案中共 ${planProducts().length} 个产品`:''}</p>
       ${p.rooms.map((r,i)=>{
@@ -4470,6 +4588,12 @@ grant select on public.fp_projects to anon;`;
     lib.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editProduct(products[b.dataset.edit]));
     lib.querySelectorAll('[data-copy-product]').forEach(b=>b.onclick=()=>duplicateProduct(+b.dataset.copyProduct));
     lib.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>deleteProduct(+b.dataset.del));
+    lib.querySelectorAll('[data-tree-room]').forEach(b=>b.onclick=()=>{
+      const [pi,ri]=b.dataset.treeRoom.split(':').map(Number);
+      const item=products[pi];if(!item)return;
+      const room=item.rooms[ri];if(!room)return;
+      pickLibraryRoom(item.id,room.id).catch(err=>console.warn('直接选择房间失败',err));
+    });
     lib.querySelectorAll('[data-pick]').forEach(b=>b.onclick=async()=>{
       const item=products[b.dataset.pick];
       if(!await autoSaveBeforeSwitch())return;
