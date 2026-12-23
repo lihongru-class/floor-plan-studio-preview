@@ -220,7 +220,10 @@ body:not([data-phase="4"]) .demoActions{display:none}
 #roomPanel .rpDoor .rpState.set{color:#10665b;font-weight:600}
 #roomPanel footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #roomPanelError{color:#ad3024;font-size:13px;min-height:20px;margin-top:10px}
-#schemeBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:8px 10px;border:1px solid #dde8e5;border-radius:10px;background:#f7faf9}
+#schemeBar{display:flex;flex-direction:column;gap:7px;margin:0 0 12px;padding:8px 10px;border:1px solid #dde8e5;border-radius:10px;background:#f7faf9}
+#schemeBar .schemeRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#schemeBar .schemeSiteEdit{display:flex;align-items:center;gap:6px;font-size:12px;color:#647873;font-weight:600}
+#schemeBar .schemeSiteEdit input{flex:1;min-width:0;height:28px;padding:4px 8px;font-size:12px;border:1px solid #d5e2de;border-radius:7px;background:#fff;color:#163c37}
 #schemeBar .schemeTitle{font-size:12px;font-weight:600;color:#647873}
 #schemeBar .schemeTab{padding:4px 10px;border-color:#d5e2de;background:#fff;color:#294b43}
 #schemeBar .schemeTab.on{background:#10665b;border-color:#10665b;color:#fff;font-weight:600}
@@ -1253,9 +1256,9 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   // ---------- 状态 ----------
   function newModel() {
-    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null, printFrame: null, schemes: [], activeSchemeId: null };
+    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null, printFrame: null, siteName: null, schemes: [], activeSchemeId: null };
   }
-  const SCHEME_LAYOUT_KEYS = ['blocks', 'products', 'activeProductId', 'groups', 'texts', 'publicLabel', 'printFrame'];
+  const SCHEME_LAYOUT_KEYS = ['blocks', 'products', 'activeProductId', 'groups', 'texts', 'publicLabel', 'printFrame', 'siteName'];
   const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
   function schemeNumberName(n) {
     if (n <= 10) return '方案' + (n === 10 ? '十' : CN_DIGITS[n]);
@@ -1276,7 +1279,8 @@ if (typeof window !== 'undefined') window.Core = Core;
       groups: Array.isArray(src.groups) ? src.groups : [],
       texts: Array.isArray(src.texts) ? src.texts : [],
       publicLabel: src.publicLabel || null,
-      printFrame: src.printFrame || null
+      printFrame: src.printFrame || null,
+      siteName: typeof src.siteName === 'string' ? src.siteName : ''
     };
   }
   function ensureModelSchemes(m) {
@@ -1289,6 +1293,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const seen = new Set();
     m.schemes = m.schemes.filter(s => s && typeof s === 'object').map((s, i) => {
       let id = s.id && !seen.has(s.id) ? s.id : uid(); seen.add(id);
+      if (typeof s.siteName !== 'string') s.siteName = m.name || '';
       const lay = schemeLayoutFields(s);
       if (lay.products.length && !lay.products.some(p => p.id === lay.activeProductId)) lay.activeProductId = lay.products[0].id;
       else if (!lay.products.length) lay.activeProductId = null;
@@ -1304,6 +1309,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     const active = m.schemes.find(s => s.id === m.activeSchemeId);
     m.blocks = active.blocks; m.products = active.products; m.activeProductId = active.activeProductId;
     m.groups = active.groups; m.texts = active.texts; m.publicLabel = active.publicLabel; m.printFrame = active.printFrame;
+    m.siteName = active.siteName;
     return m;
   }
   function syncActiveScheme() {
@@ -1320,6 +1326,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     model.activeSchemeId = target.id;
     model.blocks = target.blocks; model.products = target.products; model.activeProductId = target.activeProductId;
     model.groups = target.groups; model.texts = target.texts; model.publicLabel = target.publicLabel; model.printFrame = target.printFrame;
+    model.siteName = target.siteName;
     doorMarksCache = new Map(); roomOccupiedCache = null; boundarySnapCache = null; renderMemo = null; cachedPublicArea = null;
   }
   function resetSchemeTransient() {
@@ -1360,6 +1367,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if(!Array.isArray(m.groups))m.groups=[];
     if(!Array.isArray(m.texts))m.texts=[];
     else m.texts=m.texts.filter(t=>t&&typeof t.text==='string'&&t.text.trim()&&Number.isFinite(t.x)&&Number.isFinite(t.y));
+    if(typeof m.siteName!=='string')m.siteName=m.name||'';
     if(m.publicLabel&&(!Number.isFinite(m.publicLabel.x)||!Number.isFinite(m.publicLabel.y)))m.publicLabel=null;
     if(m.printFrame){
       const p=m.printFrame;
@@ -1739,7 +1747,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   function snap() {
     syncActiveScheme();
     history.push(JSON.stringify({
-      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel, printFrame: model.printFrame, schemes:model.schemes, activeSchemeId:model.activeSchemeId,
+      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel, printFrame: model.printFrame, siteName:model.siteName, schemes:model.schemes, activeSchemeId:model.activeSchemeId,
       img: model.img ? { s: model.img.s, ox: model.img.ox, oy: model.img.oy, opacity: model.img.opacity, invert: model.img.invert, gray: model.img.gray } : null
     }));
     if (history.length > 60) history.shift();
@@ -1761,6 +1769,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;model.printFrame=s.printFrame||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
     if(Array.isArray(s.schemes)&&s.schemes.length){model.schemes=s.schemes;model.activeSchemeId=s.activeSchemeId&&s.schemes.some(x=>x.id===s.activeSchemeId)?s.activeSchemeId:s.schemes[0].id;}
     else ensureModelSchemes(model);
+    model.siteName=typeof s.siteName==='string'?s.siteName:model.name||'';
     ui.exportSchemeIds=(ui.exportSchemeIds||[]).filter(id=>model.schemes.some(x=>x.id===id));
     if(!ui.exportSchemeIds.length)ui.exportSchemeIds=[model.activeSchemeId];
     if (s.img) {
@@ -1889,41 +1898,82 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
 
   // ---------- 绘制 ----------
-  // 建筑图纸式尺寸标注：一级为场地总宽 / 总长，二级按房间实际边线分段；细线浅色，不抢主体。
+  // 建筑图纸式尺寸标注：一级为场地总宽 / 总长；二级是连续尺寸链，只标从正下方 / 正左方能看到的最外层房间，并补齐房间之间的间隙。
   function dimensionMarkup(u) {
     if (!model.boundary.length) return '';
     const bb = cellsBox(model.boundary);
     const x0 = bb.x0 * BASE, x1 = bb.x1 * BASE, y0 = bb.y0 * BASE, y1 = bb.y1 * BASE;
     const W = x1 - x0, H = y1 - y0;
     if (!(W > 0 && H > 0)) return '';
-    const gapInner = 26 * u, gapOuter = 48 * u, fs = 10 * u, tick = 3 * u, lw = 1.05 * u;
+    const gapInner = 32 * u, gapOuter = 60 * u, fs = 10 * u, tick = 3 * u, lw = 1.05 * u;
     const stroke = '#90a19d', fill = '#657873', font = '-apple-system,PingFang SC,Microsoft YaHei,sans-serif';
     const parts = [];
     const slash = (x, y) => `<path d="M${(x - tick).toFixed(2)} ${(y + tick).toFixed(2)}L${(x + tick).toFixed(2)} ${(y - tick).toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>`;
+    // 文字底边始终留在标注线上方，避免数字与细线或斜短线叠在一起。
+    const textGap = size => size * 0.5 + 4 * u;
     const hline = (a, b, y, label, level) => {
       const size = level === 1 ? fs + .5 * u : fs;
-      parts.push(`<g data-dim-level="${level}" data-dim-axis="x"><path d="M${a} ${y}H${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(a, y)}${slash(b, y)}<text x="${(a + b) / 2}" y="${y - 4.2 * u}" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
+      parts.push(`<g data-dim-level="${level}" data-dim-axis="x"><path d="M${a} ${y}H${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(a, y)}${slash(b, y)}<text x="${(a + b) / 2}" y="${y - textGap(size)}" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
     };
     const vline = (a, b, x, label, level) => {
       const size = level === 1 ? fs + .5 * u : fs, mid = (a + b) / 2;
-      parts.push(`<g data-dim-level="${level}" data-dim-axis="y"><path d="M${x} ${a}V${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(x, a)}${slash(x, b)}<text transform="translate(${(x - 4.2 * u).toFixed(2)} ${mid.toFixed(2)}) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
+      parts.push(`<g data-dim-level="${level}" data-dim-axis="y"><path d="M${x} ${a}V${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(x, a)}${slash(x, b)}<text transform="translate(${(x - textGap(size)).toFixed(2)} ${mid.toFixed(2)}) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
     };
     // 一级尺寸：下方总宽、左侧总长。
     hline(x0, x1, y1 + gapOuter, `总宽 ${Math.round(W)}`, 1);
     vline(y0, y1, x0 - gapOuter, `总长 ${Math.round(H)}`, 1);
-    // 二级尺寸：房间摆上后，按房间所在的实际边线位置依次标出。
-    const seenH = new Set(), seenV = new Set(), spansH = [], spansV = [];
+    // 房间外框（mm）。
+    const rooms = [];
     for (const b of model.blocks) {
       if (!b.cells || !b.cells.length) continue;
       const r = cellsBox(b.cells), l = r.x0 * BASE, rt = r.x1 * BASE, t = r.y0 * BASE, bt = r.y1 * BASE;
-      const hk = Math.round(l) + ',' + Math.round(rt), vk = Math.round(t) + ',' + Math.round(bt);
-      if (rt > l && !seenH.has(hk)) { seenH.add(hk); spansH.push([l, rt]); }
-      if (bt > t && !seenV.has(vk)) { seenV.add(vk); spansV.push([t, bt]); }
+      if (rt > l && bt > t) rooms.push({ id: b.id, l, r: rt, t, b: bt });
     }
-    spansH.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    spansV.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    for (const [a, b] of spansH) hline(a, b, y1 + gapInner, `${Math.round(b - a)}`, 2);
-    for (const [a, b] of spansV) vline(a, b, x0 - gapInner, `${Math.round(b - a)}`, 2);
+    // 将一条投影轴切成小段，每段只保留遮挡方向最外层的那间房；相同房间 / 空隙的相邻段合并。
+    const visibleChain = (axis, lo, hi) => {
+      const edges = [lo, hi];
+      const crosses = (room, v) => axis === 'x' ? room.l < v && v < room.r : room.t < v && v < room.b;
+      for (const room of rooms) {
+        const a = axis === 'x' ? room.l : room.t, b = axis === 'x' ? room.r : room.b;
+        if (a > lo && a < hi) edges.push(a);
+        if (b > lo && b < hi) edges.push(b);
+      }
+      const sorted = [...new Set(edges)].sort((a, b) => a - b);
+      const raw = [];
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const a = sorted[i], b = sorted[i + 1];
+        if (b - a < 1e-6) continue;
+        const v = (a + b) / 2;
+        let winner = null, best = axis === 'x' ? -Infinity : Infinity;
+        for (const room of rooms) {
+          if (!crosses(room, v)) continue;
+          if (axis === 'x') { if (room.b > best) { best = room.b; winner = room; } }
+          else { if (room.l < best) { best = room.l; winner = room; } }
+        }
+        const key = winner ? winner.id : null;
+        const last = raw[raw.length - 1];
+        if (last && last.key === key) last.b = b;
+        else raw.push({ a, b, key, room: winner });
+      }
+      return raw.map(seg => ({ a: seg.a, b: seg.b, width: seg.b - seg.a, roomId: seg.key, kind: seg.key ? 'room' : 'gap', label: Math.round(seg.b - seg.a) }));
+    };
+    const hSeg = visibleChain('x', x0, x1), vSeg = visibleChain('y', y0, y1);
+    if (hSeg.length) {
+      const y = y1 + gapInner;
+      let g = `<path d="M${x0} ${y}H${x1}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>`;
+      const bounds = [x0, ...hSeg.map(s => s.b)];
+      for (const bx of [...new Set(bounds)]) g += slash(bx, y);
+      for (const seg of hSeg) g += `<text x="${((seg.a + seg.b) / 2).toFixed(2)}" y="${(y - textGap(fs)).toFixed(2)}" data-dim-kind="${seg.kind}"${seg.roomId ? ` data-room-id="${esc(seg.roomId)}"` : ''} data-dim-from="${seg.a}" data-dim-to="${seg.b}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="500" fill="${fill}" font-family="${font}">${seg.label}</text>`;
+      parts.push(`<g data-dim-level="2" data-dim-axis="x" data-dim-chain="1">${g}</g>`);
+    }
+    if (vSeg.length) {
+      const x = x0 - gapInner;
+      let g = `<path d="M${x} ${y0}V${y1}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>`;
+      const bounds = [y0, ...vSeg.map(s => s.b)];
+      for (const by of [...new Set(bounds)]) g += slash(x, by);
+      for (const seg of vSeg) g += `<text transform="translate(${(x - textGap(fs)).toFixed(2)} ${((seg.a + seg.b) / 2).toFixed(2)}) rotate(-90)" data-dim-kind="${seg.kind}"${seg.roomId ? ` data-room-id="${esc(seg.roomId)}"` : ''} data-dim-from="${seg.a}" data-dim-to="${seg.b}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="500" fill="${fill}" font-family="${font}">${seg.label}</text>`;
+      parts.push(`<g data-dim-level="2" data-dim-axis="y" data-dim-chain="1">${g}</g>`);
+    }
     return `<g data-dimensions="1" pointer-events="none" opacity=".88">${parts.join('')}</g>`;
   }
 
@@ -2115,7 +2165,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     }
     if(opts.noSel||ui.step===5||(ui.step===4&&held?.preview==null))s+=routeMarkup(installedLinks,z);
     if(model.boundary.length){
-      const b=cellsBox(model.boundary),label=(model.name||'未命名项目')+' · '+fmtArea(model.boundary)+' ㎡';
+      const b=cellsBox(model.boundary),label=((model.siteName||'').trim()||model.name||'未命名场地')+' · '+fmtArea(model.boundary)+' ㎡';
       const font=Math.min(17*u,box.w*.85/label.length);
       const textX=b.x0*g,textY=b.y0*g-SITE_LABEL_UP-12*u;
       const textW=Math.max(font,siteLabelTextWidth(label,font));
@@ -4311,12 +4361,24 @@ grant select on public.fp_projects to anon;`;
   function schemeBarMarkup(){
     const list=Array.isArray(model.schemes)?model.schemes:[];
     if(!list.length)return '';
-    return `<div id="schemeBar" role="tablist" aria-label="摆放方案"><span class="schemeTitle">方案</span>${list.map(s=>`<button type="button" class="btn sm schemeTab ${s.id===model.activeSchemeId?'on':''}" data-scheme-tab="${esc(s.id)}" role="tab" aria-selected="${s.id===model.activeSchemeId}">${esc(s.name)}</button>`).join('')}<button type="button" class="btn sm schemeCopy" id="copyScheme" title="复制当前方案并继续编辑">拷贝方案</button></div>`;
+    return `<div id="schemeBar" role="tablist" aria-label="摆放方案"><div class="schemeRow"><span class="schemeTitle">方案</span>${list.map(s=>`<button type="button" class="btn sm schemeTab ${s.id===model.activeSchemeId?'on':''}" data-scheme-tab="${esc(s.id)}" role="tab" aria-selected="${s.id===model.activeSchemeId}">${esc(s.name)}</button>`).join('')}<button type="button" class="btn sm schemeCopy" id="copyScheme" title="复制当前方案并继续编辑">拷贝方案</button></div><label class="schemeSiteEdit"><span>场地名称</span><input type="text" id="siteNameInput" maxlength="40" value="${esc(model.siteName ?? model.name ?? '')}" placeholder="未命名场地" title="只修改当前方案的场地名称，各方案独立保存" autocomplete="off"></label></div>`;
   }
   function bindSchemeBar(){
     const host=$('schemeBar');if(!host)return;
     host.querySelectorAll('[data-scheme-tab]').forEach(btn=>btn.onclick=()=>switchScheme(btn.dataset.schemeTab));
     const cp=$('copyScheme');if(cp)cp.onclick=()=>copyScheme();
+    const inp=$('siteNameInput');
+    if(inp){
+      inp.addEventListener('keydown',e=>{
+        if(e.key==='Enter'){e.preventDefault();inp.blur();}
+        else if(e.key==='Escape'){inp.value=model.siteName??model.name??'';inp.blur();}
+      });
+      inp.addEventListener('change',()=>{
+        const v=inp.value.trim().slice(0,40);
+        if(v===(model.siteName??''))return;
+        snap(); model.siteName=v; refresh();
+      });
+    }
   }
   function renderProducts(){
     const p=activePlanProduct();
