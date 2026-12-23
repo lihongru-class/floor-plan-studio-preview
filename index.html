@@ -1698,6 +1698,13 @@ if (typeof window !== 'undefined') window.Core = Core;
         y0 = Math.min(y0, pos.y - fs * 1.7); y1 = Math.max(y1, pos.y + fs * 1.3);
       }
     }
+    // 留出左侧与下方尺寸标注的空间，避免标注被裁切或顶到画布边缘。
+    if (model.boundary.length) {
+      const W = stage.clientWidth || 1200, H = stage.clientHeight || 800;
+      const za = x0 <= x1 ? Math.min(W / (x1 - x0 + 1), H / (y1 - y0 + 1)) * 0.82 : 0.08;
+      const margin = Math.max(120, 100 / Math.max(za, 0.0001));
+      x0 -= margin; y1 += margin;
+    }
     if (includeImg && model.img) {
       const im = model.img, ax = im.ox, ay = im.oy, bx = im.ox + im.w * im.s, by = im.oy + im.h * im.s;
       if (ax < x0) x0 = ax; if (ay < y0) y0 = ay; if (bx > x1) x1 = bx; if (by > y1) y1 = by;
@@ -1766,6 +1773,44 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
 
   // ---------- 绘制 ----------
+  // 建筑图纸式尺寸标注：一级为场地总宽 / 总长，二级按房间实际边线分段；细线浅色，不抢主体。
+  function dimensionMarkup(u) {
+    if (!model.boundary.length) return '';
+    const bb = cellsBox(model.boundary);
+    const x0 = bb.x0 * BASE, x1 = bb.x1 * BASE, y0 = bb.y0 * BASE, y1 = bb.y1 * BASE;
+    const W = x1 - x0, H = y1 - y0;
+    if (!(W > 0 && H > 0)) return '';
+    const gapInner = 26 * u, gapOuter = 48 * u, fs = 10 * u, tick = 3 * u, lw = 1.05 * u;
+    const stroke = '#90a19d', fill = '#657873', font = '-apple-system,PingFang SC,Microsoft YaHei,sans-serif';
+    const parts = [];
+    const slash = (x, y) => `<path d="M${(x - tick).toFixed(2)} ${(y + tick).toFixed(2)}L${(x + tick).toFixed(2)} ${(y - tick).toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>`;
+    const hline = (a, b, y, label, level) => {
+      const size = level === 1 ? fs + .5 * u : fs;
+      parts.push(`<g data-dim-level="${level}" data-dim-axis="x"><path d="M${a} ${y}H${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(a, y)}${slash(b, y)}<text x="${(a + b) / 2}" y="${y - 4.2 * u}" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
+    };
+    const vline = (a, b, x, label, level) => {
+      const size = level === 1 ? fs + .5 * u : fs, mid = (a + b) / 2;
+      parts.push(`<g data-dim-level="${level}" data-dim-axis="y"><path d="M${x} ${a}V${b}" fill="none" stroke="${stroke}" stroke-width="${lw}"/>${slash(x, a)}${slash(x, b)}<text transform="translate(${(x - 4.2 * u).toFixed(2)} ${mid.toFixed(2)}) rotate(-90)" text-anchor="middle" dominant-baseline="central" font-size="${size}" font-weight="${level === 1 ? 600 : 500}" fill="${fill}" font-family="${font}">${esc(label)}</text></g>`);
+    };
+    // 一级尺寸：下方总宽、左侧总长。
+    hline(x0, x1, y1 + gapOuter, `总宽 ${Math.round(W)}`, 1);
+    vline(y0, y1, x0 - gapOuter, `总长 ${Math.round(H)}`, 1);
+    // 二级尺寸：房间摆上后，按房间所在的实际边线位置依次标出。
+    const seenH = new Set(), seenV = new Set(), spansH = [], spansV = [];
+    for (const b of model.blocks) {
+      if (!b.cells || !b.cells.length) continue;
+      const r = cellsBox(b.cells), l = r.x0 * BASE, rt = r.x1 * BASE, t = r.y0 * BASE, bt = r.y1 * BASE;
+      const hk = Math.round(l) + ',' + Math.round(rt), vk = Math.round(t) + ',' + Math.round(bt);
+      if (rt > l && !seenH.has(hk)) { seenH.add(hk); spansH.push([l, rt]); }
+      if (bt > t && !seenV.has(vk)) { seenV.add(vk); spansV.push([t, bt]); }
+    }
+    spansH.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    spansV.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const [a, b] of spansH) hline(a, b, y1 + gapInner, `${Math.round(b - a)}`, 2);
+    for (const [a, b] of spansV) vline(a, b, x0 - gapInner, `${Math.round(b - a)}`, 2);
+    return `<g data-dimensions="1" pointer-events="none" opacity=".88">${parts.join('')}</g>`;
+  }
+
   function sceneMarkup(z, box, za, opts) {
     const gc = model.grid, g = BASE, u = 1 / za;  // gc = 网格（只画线/吸附），g = 图形单位
     const rad = model.corner.mode === 'square' ? 0 : 150;   // 圆角半径固定 150mm，不跟网格变
@@ -1962,6 +2007,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       s+=`<rect data-site-label-bg="1" x="${textX-padX}" y="${textY-font*1.02-padY}" width="${bgW}" height="${bgH}" rx="${Math.max(3*u,font*.18)}" fill="#ffffff" fill-opacity="1"/>`;
       s+=`<text data-site="1" x="${textX}" y="${textY}" font-size="${font}" font-weight="700" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" fill="#163c37" stroke="white" stroke-width="${3*u}" paint-order="stroke">${esc(label)}</text>`;
     }
+    s+=dimensionMarkup(u);
     // 导出的图片 / 矢量图里也保留入口和出口标识。
     if(opts.noSel){
       const shapes=placed(),offsets=doorMarkerOffsets(shapes);
