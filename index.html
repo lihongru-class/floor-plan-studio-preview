@@ -220,6 +220,13 @@ body:not([data-phase="4"]) .demoActions{display:none}
 #roomPanel .rpDoor .rpState.set{color:#10665b;font-weight:600}
 #roomPanel footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #roomPanelError{color:#ad3024;font-size:13px;min-height:20px;margin-top:10px}
+#schemeBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:8px 10px;border:1px solid #dde8e5;border-radius:10px;background:#f7faf9}
+#schemeBar .schemeTitle{font-size:12px;font-weight:600;color:#647873}
+#schemeBar .schemeTab{padding:4px 10px;border-color:#d5e2de;background:#fff;color:#294b43}
+#schemeBar .schemeTab.on{background:#10665b;border-color:#10665b;color:#fff;font-weight:600}
+#schemeBar .schemeCopy{margin-left:auto;color:#155e54}
+#bar .schemeCheck{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#294b43;white-space:nowrap;cursor:pointer}
+#bar .schemeCheck input{width:auto;margin:0;accent-color:#10665b}
 </style>
 </head>
 <body><style>
@@ -1223,8 +1230,8 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。空白处右键可量尺寸、量面积、创建房间或文字标注。',
-    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。空白处右键可量尺寸、量面积、创建房间或文字标注。'
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
+    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。多个方案时可在「导出方案」勾选单个或同时勾选多个，多选会合并成一张带方案标题的总图。空白处右键可量尺寸、量面积、创建房间或文字标注。'
   };
   // 操作说明可折叠，并把选择记在本机：下次打开或切换步骤都保持同样的折叠状态。
   const HINT_FOLD_KEY='pab.hint.folded.v1';
@@ -1246,7 +1253,101 @@ if (typeof window !== 'undefined') window.Core = Core;
 
   // ---------- 状态 ----------
   function newModel() {
-    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null, printFrame: null };
+    return { grid: 600, unit: BASE, corner: { mode: 'round', r: 0.3 }, img: null, boundary: [], blocks: [], openings: [], obstacles: [], products: [], activeProductId: null, groups: [], texts: [], publicLabel: null, printFrame: null, schemes: [], activeSchemeId: null };
+  }
+  const SCHEME_LAYOUT_KEYS = ['blocks', 'products', 'activeProductId', 'groups', 'texts', 'publicLabel', 'printFrame'];
+  const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  function schemeNumberName(n) {
+    if (n <= 10) return '方案' + (n === 10 ? '十' : CN_DIGITS[n]);
+    if (n < 20) return '方案十' + CN_DIGITS[n - 10];
+    if (n < 100) { const t = Math.floor(n / 10), o = n % 10; return '方案' + CN_DIGITS[t] + '十' + (o ? CN_DIGITS[o] : ''); }
+    return '方案' + n;
+  }
+  function nextSchemeName(schemes) {
+    const used = new Set((schemes || []).map(s => s && s.name)); let n = 1;
+    while (used.has(schemeNumberName(n))) n++;
+    return schemeNumberName(n);
+  }
+  function schemeLayoutFields(src) {
+    return {
+      blocks: Array.isArray(src.blocks) ? src.blocks : [],
+      products: Array.isArray(src.products) ? src.products : [],
+      activeProductId: src.activeProductId ?? null,
+      groups: Array.isArray(src.groups) ? src.groups : [],
+      texts: Array.isArray(src.texts) ? src.texts : [],
+      publicLabel: src.publicLabel || null,
+      printFrame: src.printFrame || null
+    };
+  }
+  function ensureModelSchemes(m) {
+    if (!Array.isArray(m.schemes) || !m.schemes.length) {
+      const lay = schemeLayoutFields(m);
+      m.schemes = [{ id: uid(), name: '方案一', ...lay }];
+      m.activeSchemeId = m.schemes[0].id;
+      return m;
+    }
+    const seen = new Set();
+    m.schemes = m.schemes.filter(s => s && typeof s === 'object').map((s, i) => {
+      let id = s.id && !seen.has(s.id) ? s.id : uid(); seen.add(id);
+      const lay = schemeLayoutFields(s);
+      if (lay.products.length && !lay.products.some(p => p.id === lay.activeProductId)) lay.activeProductId = lay.products[0].id;
+      else if (!lay.products.length) lay.activeProductId = null;
+      return { id, name: s.name || schemeNumberName(i + 1), ...lay };
+    });
+    if (!m.schemes.length) {
+      const lay = schemeLayoutFields(m);
+      m.schemes = [{ id: uid(), name: '方案一', ...lay }];
+      m.activeSchemeId = m.schemes[0].id;
+      return m;
+    }
+    if (!m.schemes.some(s => s.id === m.activeSchemeId)) m.activeSchemeId = m.schemes[0].id;
+    const active = m.schemes.find(s => s.id === m.activeSchemeId);
+    m.blocks = active.blocks; m.products = active.products; m.activeProductId = active.activeProductId;
+    m.groups = active.groups; m.texts = active.texts; m.publicLabel = active.publicLabel; m.printFrame = active.printFrame;
+    return m;
+  }
+  function syncActiveScheme() {
+    if (!Array.isArray(model.schemes) || !model.schemes.length) ensureModelSchemes(model);
+    let cur = model.schemes.find(s => s.id === model.activeSchemeId);
+    if (!cur) {
+      cur = { id: uid(), name: nextSchemeName(model.schemes) };
+      model.schemes.push(cur); model.activeSchemeId = cur.id;
+    }
+    Object.assign(cur, schemeLayoutFields(model));
+    return cur;
+  }
+  function useSchemeLayout(target) {
+    model.activeSchemeId = target.id;
+    model.blocks = target.blocks; model.products = target.products; model.activeProductId = target.activeProductId;
+    model.groups = target.groups; model.texts = target.texts; model.publicLabel = target.publicLabel; model.printFrame = target.printFrame;
+    doorMarksCache = new Map(); roomOccupiedCache = null; boundarySnapCache = null; renderMemo = null; cachedPublicArea = null;
+  }
+  function resetSchemeTransient() {
+    held = null; roomDrag = null; groupDrag = null; roomDraw = null; roomResize = null; publicLabelDrag = null; printFrameDrag = null; drag = null; stroke = null; panning = null;
+    ui.groupPick = null; ui.selected = null; ui.selectedText = null; lastFreeClick = null; lastTextClick = null; textDrag = null;
+    ui.doorDrag = null; ui.addDoorMark = null; ui.measure = null; ui.drawRoom = false; ui.roomGhost = null; ui.groupGhost = null;
+    ui.textPlace = false; ui.printDraw = false; ui.printGhost = null;
+    cancelTextEntry(); hideFloat(); measureMenu.hidden = true; floatMenuKey = '';
+  }
+  async function switchScheme(id) {
+    if (!id || id === model.activeSchemeId) return;
+    if (!await autoSaveBeforeSwitch()) return;
+    syncActiveScheme();
+    const target = model.schemes.find(s => s.id === id); if (!target) return;
+    const prev = model.activeSchemeId;
+    if (Array.isArray(ui.exportSchemeIds) && ui.exportSchemeIds.length === 1 && ui.exportSchemeIds[0] === prev) ui.exportSchemeIds = [target.id];
+    resetSchemeTransient(); useSchemeLayout(target); history = []; refresh();
+    toast(`已切换到「${target.name}」`);
+  }
+  async function copyScheme() {
+    if (!await autoSaveBeforeSwitch()) return;
+    const source = syncActiveScheme();
+    const copy = { id: uid(), name: nextSchemeName(model.schemes) };
+    for (const k of SCHEME_LAYOUT_KEYS) copy[k] = JSON.parse(JSON.stringify(source[k] ?? null));
+    model.schemes.push(copy);
+    resetSchemeTransient(); useSchemeLayout(copy); ui.exportSchemeIds = [copy.id]; history = [];
+    refresh();
+    toast(`已拷贝为「${copy.name}」，可继续编辑；各方案布局独立保存`);
   }
 
   // 老项目里的格子是按「当时的网格」存的（比如 600 一格）；读进来时换算成 150 一格，图形保持不变
@@ -1270,7 +1371,7 @@ if (typeof window !== 'undefined') window.Core = Core;
       if (inferred.size) m.columnKeys = [...inferred];
     }
     const oldUnit = m.unit || (m.grid || 600);   // 没 unit 的老数据 = 按当时的网格存的
-    if (oldUnit === BASE) return m;
+    if (oldUnit === BASE) { ensureModelSchemes(m); return m; }
     const k = oldUnit / BASE;
     const ki = Math.round(k);
     const expand = cells => {
@@ -1294,6 +1395,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     m.obstacles = expand(m.obstacles || []);
     m.openings = (m.openings || []).map(o => Object.assign({}, o, { edge: o.edge.map(c => Math.round(c * k)) }));
     m.unit = BASE;
+    ensureModelSchemes(m);
     return m;
   }
   let model = newModel();
@@ -1302,7 +1404,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   let ui = { step: 1, tool: 'paint', selected: null, stamp: null, overlap: false, calib: null, narrow: null, issues: [],
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
-    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null, printRatio: '3:2', printOrient: 'landscape', printDraw: false, printGhost: null };
+    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null, printRatio: '3:2', printOrient: 'landscape', printDraw: false, printGhost: null, exportSchemeIds: [] };
   let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null, renderRaf = 0, floatMenuKey = '';
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
@@ -1366,6 +1468,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
   async function save(){
     if(!active)return true;
+    syncActiveScheme();
     const seq=++revision;
     active.time=Date.now();
     state.textContent='正在保存…';
@@ -1388,6 +1491,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     cancelRecognition();
     const {model:m,...meta}=row;
     active=meta;model=Object.assign(newModel(),migrateModel(m));imgCache=model.img?.src||null;
+    ui.exportSchemeIds=[model.activeSchemeId];
     normalizeDoorRecords();
     doorMarksCache=new Map();
     cachedPublicArea=null;
@@ -1633,8 +1737,9 @@ if (typeof window !== 'undefined') window.Core = Core;
   function saveLib() { try { localStorage.setItem(LS_LIB, JSON.stringify(library)); } catch (e) { } }
 
   function snap() {
+    syncActiveScheme();
     history.push(JSON.stringify({
-      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel, printFrame: model.printFrame,
+      products:model.products,activeProductId:model.activeProductId,groups:model.groups,columnKeys:model.columnKeys,grid: model.grid, corner: model.corner, boundary: model.boundary, blocks: model.blocks, openings: model.openings, obstacles: model.obstacles, texts: model.texts, publicLabel: model.publicLabel, printFrame: model.printFrame, schemes:model.schemes, activeSchemeId:model.activeSchemeId,
       img: model.img ? { s: model.img.s, ox: model.img.ox, oy: model.img.oy, opacity: model.img.opacity, invert: model.img.invert, gray: model.img.gray } : null
     }));
     if (history.length > 60) history.shift();
@@ -1654,6 +1759,10 @@ if (typeof window !== 'undefined') window.Core = Core;
     const s = JSON.parse(history.pop());
     model.grid = s.grid; model.corner = s.corner; model.boundary = s.boundary; model.blocks = s.blocks; model.openings = s.openings;
     model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;model.printFrame=s.printFrame||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
+    if(Array.isArray(s.schemes)&&s.schemes.length){model.schemes=s.schemes;model.activeSchemeId=s.activeSchemeId&&s.schemes.some(x=>x.id===s.activeSchemeId)?s.activeSchemeId:s.schemes[0].id;}
+    else ensureModelSchemes(model);
+    ui.exportSchemeIds=(ui.exportSchemeIds||[]).filter(id=>model.schemes.some(x=>x.id===id));
+    if(!ui.exportSchemeIds.length)ui.exportSchemeIds=[model.activeSchemeId];
     if (s.img) {
       if (!model.img && imgCache) model.img = { src: imgCache, w: 0, h: 0, s: 1, ox: 0, oy: 0, opacity: 0.5 };
       if (model.img) Object.assign(model.img, s.img);
@@ -2100,6 +2209,11 @@ if (typeof window !== 'undefined') window.Core = Core;
     });
     hint.innerHTML = HINTS[n];
     lib.classList.toggle('show', n === 4 || n === 5);
+    if(n>=4)syncActiveScheme();
+    if(n===5){
+      ui.exportSchemeIds=(ui.exportSchemeIds||[]).filter(id=>model.schemes.some(s=>s.id===id));
+      if(!ui.exportSchemeIds.length)ui.exportSchemeIds=[model.activeSchemeId];
+    }
     if(n>=4)check();
     renderBar(); renderLib(); if(n>=4&&model.boundary.length)fit(); render();
     if(n===4)scheduleCorridorPrompt();
@@ -2211,7 +2325,7 @@ if (typeof window !== 'undefined') window.Core = Core;
         ?'创建房间：在画布上按住鼠标拖动，框选房间范围后松开即可建立；Esc 取消。创建后可拖动边角手柄自由拉伸、双击改名，右键打开属性面板。'
         :ui.addDoorMark
           ?(isFreeBlock(doorBlock)?'添加'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'位置：在画布上点选这间房任意一条边上的点即可放置；放置后可拖动调整，按 Esc 取消。':'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。')
-          :'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。空白处右键可量尺寸、量面积、创建房间或文字标注。淡黄色为公共区。';
+          :'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。淡黄色为公共区。';
       h=`<button class="btn ${ui.drawRoom?'on':''}" id="createRoom" aria-pressed="${ui.drawRoom}">＋ 创建房间</button><button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>`;
     } else if (s === 5) {
       const pf=model.printFrame;
@@ -2219,6 +2333,10 @@ if (typeof window !== 'undefined') window.Core = Core;
       if(ui.printDraw)hint.textContent='打印框：在画布上按住鼠标拖动，框出导出范围；松开完成，Esc 取消。导出图片和矢量图将只保留框内范围。';
       else hint.innerHTML=HINTS[5];
       h += `<span class="grp"><label for="printRatio">打印框</label><select id="printRatio" title="打印框宽高比"><option value="3:2" ${ratio==='3:2'?'selected':''}>3 : 2</option><option value="16:9" ${ratio==='16:9'?'selected':''}>16 : 9</option></select><select id="printOrient" title="打印框方向"><option value="landscape" ${orient==='landscape'?'selected':''}>横版</option><option value="portrait" ${orient==='portrait'?'selected':''}>竖版</option></select><button class="btn ${ui.printDraw?'on':''}" id="bPrintFrame">${pf?'重新框选':'框选打印框'}</button>${pf?'<button class="btn ghost" id="bPrintClear">清除</button>':''}</span>`;
+      if(model.schemes.length>1){
+        const picked=new Set(ui.exportSchemeIds||[]);
+        h += `<span class="grp" id="exportSchemeGroup" aria-label="导出方案"><label>导出方案</label>${model.schemes.map(s=>`<label class="schemeCheck"><input type="checkbox" data-export-scheme="${esc(s.id)}" ${picked.has(s.id)?'checked':''}><span>${esc(s.name)}</span></label>`).join('')}</span>`;
+      }
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
       h += `<span class="grp"><button class="btn" id="bSave">导出 JSON</button><button class="btn" id="bOpen">打开项目</button><button class="btn ghost" id="bNew">新建</button></span>`;
     }
@@ -2293,18 +2411,16 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('bOrtho', () => { ui.penOrtho = !ui.penOrtho; renderBar(); render(); });
     on('bClosePen', () => finishPen());
     on('bCheck', checkCorridor);
-    const exportPlan=fn=>{
-      if(planProducts().some(p=>p.rooms.some(r=>!model.blocks.some(b=>b.id===r.id))))return toast('请先装齐必配房间，可先保存项目');
-      if(planProducts().length&&ui.issues.length)return toast('请先处理面积统计中的冲突');
-      fn();
-    };
-    on('bPng',()=>exportPlan(exportPNG)); on('bSvg',()=>exportPlan(exportSVG)); on('bSave', exportJSON); on('bOpen', () => $('fileJson').click());
+    on('bPng',()=>exportSelectedSchemes('png')); on('bSvg',()=>exportSelectedSchemes('svg')); on('bSave', exportJSON); on('bOpen', () => $('fileJson').click());
     on('bNew',createPlan);
     on('bPrintFrame',()=>{if(ui.step!==5)return;if(ui.printDraw)cancelPrintDraw();else startPrintDraw();});
     on('bPrintClear',()=>clearPrintFrame());
     const printChoice=()=>{if(ui.step!==5)return;changePrintOption($('printRatio').value,$('printOrient').value);};
     if($('printRatio'))$('printRatio').onchange=printChoice;
     if($('printOrient'))$('printOrient').onchange=printChoice;
+    bar.querySelectorAll('[data-export-scheme]').forEach(cb=>cb.onchange=()=>{
+      ui.exportSchemeIds=[...bar.querySelectorAll('[data-export-scheme]:checked')].map(x=>x.dataset.exportScheme);
+    });
     on('bColor', e => showPalette(e.clientX, e.clientY, c => { ui.paintColor = c; renderBar(); }));
     const opa = $('bOpa');
     if (opa) opa.oninput = () => { model.img.opacity = opa.value / 100; $('opaV').textContent = opa.value + '%'; render(); };
@@ -4192,11 +4308,21 @@ grant select on public.fp_projects to anon;`;
     }
     return html+'</g>';
   }
+  function schemeBarMarkup(){
+    const list=Array.isArray(model.schemes)?model.schemes:[];
+    if(!list.length)return '';
+    return `<div id="schemeBar" role="tablist" aria-label="摆放方案"><span class="schemeTitle">方案</span>${list.map(s=>`<button type="button" class="btn sm schemeTab ${s.id===model.activeSchemeId?'on':''}" data-scheme-tab="${esc(s.id)}" role="tab" aria-selected="${s.id===model.activeSchemeId}">${esc(s.name)}</button>`).join('')}<button type="button" class="btn sm schemeCopy" id="copyScheme" title="复制当前方案并继续编辑">拷贝方案</button></div>`;
+  }
+  function bindSchemeBar(){
+    const host=$('schemeBar');if(!host)return;
+    host.querySelectorAll('[data-scheme-tab]').forEach(btn=>btn.onclick=()=>switchScheme(btn.dataset.schemeTab));
+    const cp=$('copyScheme');if(cp)cp.onclick=()=>copyScheme();
+  }
   function renderProducts(){
     const p=activePlanProduct();
     const list=placed();
     const done=p?list.filter(s=>p.rooms.some(r=>r.id===s.r.id)).length:0;
-    lib.innerHTML=`<h2>产品库</h2><button class="btn main wide" id="createProduct">＋ 创建产品</button>
+    lib.innerHTML=`${schemeBarMarkup()}<h2>产品库</h2><button class="btn main wide" id="createProduct">＋ 创建产品</button>
       ${products.map((item,i)=>`<div class="productRow"><button class="pick" data-pick="${i}">${esc(item.name)}<small>${item.rooms.length} 间必配房间${planProducts().some(p=>p.id===item.id)?' · 已加入方案':''}</small></button><button class="btn sm" data-edit="${i}">编辑</button><button class="btn sm" data-copy-product="${i}">创建副本</button><button class="btn sm" data-del="${i}" style="color:#b42318" title="删除产品">删除</button></div>`).join('')}
       ${!products.length?'<p>先创建产品，填写配套房间的尺寸和连接方式。保存后，销售就可以在这台设备上选用。</p>':''}
       ${p?`<h2>${esc(p.name)}</h2><p>已安装 ${done} / ${p.rooms.length} 间 · 绿色箭头为入口，橙色箭头为出口，金色箭头通向公共区${planProducts().length>1?` · 方案中共 ${planProducts().length} 个产品`:''}</p>
@@ -4238,6 +4364,7 @@ grant select on public.fp_projects to anon;`;
         snap();model.blocks=model.blocks.filter(b=>b.id!==held.s.r.id);held=null;refresh();
       };
     }
+    bindSchemeBar();
   }
 
   function renderLib(){
@@ -4281,7 +4408,8 @@ grant select on public.fp_projects to anon;`;
   function renderStats() {
     const site = Math.round(C.areaSqm(model.boundary, BASE));
     const pending=planProducts().flatMap(p=>p.rooms.filter(r=>!model.blocks.some(b=>b.id===r.id)));
-    let h = pending.length?`<p class="bad">待安装 · ${pending.map(r=>esc(r.name)).join('、')}</p><button class="btn" onclick="document.querySelector('[data-step=&quot;4&quot;]').click()">返回摆房间</button>`:'';
+    let h = schemeBarMarkup();
+    h += pending.length?`<p class="bad">待安装 · ${pending.map(r=>esc(r.name)).join('、')}</p><button class="btn" onclick="document.querySelector('[data-step=&quot;4&quot;]').click()">返回摆房间</button>`:'';
     if(installedLinks.length)h+='<h3>房间连接</h3>'+linkSummary(installedLinks);
     h += `<h3>面积统计</h3><table class="stat">`;
     h += `<tr><td>场地总面积</td><td>${site}㎡</td></tr>`;
@@ -4301,6 +4429,7 @@ grant select on public.fp_projects to anon;`;
       h += `</table>`;
     }
     lib.innerHTML = h;
+    bindSchemeBar();
   }
 
   // ---------- 规则检查 ----------
@@ -4314,6 +4443,7 @@ grant select on public.fp_projects to anon;`;
     for(const item of installedLinks)if(item.blocked||item.needsCorridor)ui.issues.push({cells:[],message:linkLabel(item)+' · '+item.state});
   }
   function refresh() {
+    syncActiveScheme();
     check();
     if(!ui.issues.length&&toastEl.classList.contains('show')&&toastEl.textContent.startsWith('已放上，但提醒：')){
       clearTimeout(toastTimer);toastEl.classList.remove('show');
@@ -6321,27 +6451,108 @@ grant select on public.fp_projects to anon;`;
     return { box, z, w: Math.round(box.w * z), h: Math.round(box.h * z) };
   }
   function exportSVG() {
-    const e = exportBox(); if (!e) return;
-    const svgText = `<svg xmlns="http://www.w3.org/2000/svg" width="${e.w}" height="${e.h}" viewBox="${e.box.x} ${e.box.y} ${e.box.w} ${e.box.h}">` +
-      sceneMarkup(e.z, e.box, e.z, { noSel: true, embedImage: true }) + `</svg>`;
-    download('平面分析.svg', svgText, 'image/svg+xml');
+    exportSelectedSchemes('svg');
   }
   function exportPNG() {
-    const e = exportBox(); if (!e) return;
-    const svgText = `<svg xmlns="http://www.w3.org/2000/svg" width="${e.w}" height="${e.h}" viewBox="${e.box.x} ${e.box.y} ${e.box.w} ${e.box.h}">` +
-      sceneMarkup(e.z, e.box, e.z, { noSel: true, embedImage: true }) + `</svg>`;
+    exportSelectedSchemes('png');
+  }
+  function safeSchemeFilename(name) { return String(name || '').replace(/[\\/:*?"<>|]/g, '_'); }
+  function schemeSvgWrap(e, inner) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${e.w}" height="${e.h}" viewBox="${e.box.x} ${e.box.y} ${e.box.w} ${e.box.h}">${inner}</svg>`;
+  }
+  function downloadPngFromSvg(svgText, outW, outH, filename) {
     const img = new Image();
     img.onload = () => {
       const cv = document.createElement('canvas');
-      cv.width = e.w * 2; cv.height = e.h * 2;
+      cv.width = outW; cv.height = outH;
       const ctx = cv.getContext('2d');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-      ctx.drawImage(img, 0, 0, cv.width, cv.height);
-      try { cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = '平面分析.png'; a.click(); }); }
-      catch (err) { toast('导出图片失败，改用「导出矢量图」'); }
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, outW, outH);
+      ctx.drawImage(img, 0, 0, outW, outH);
+      try {
+        cv.toBlob(b => {
+          const a = document.createElement('a'), u = URL.createObjectURL(b);
+          a.href = u; a.download = filename; a.click();
+          setTimeout(() => URL.revokeObjectURL(u), 2000);
+        }, 'image/png');
+      } catch (err) { toast('导出图片失败，改用「导出矢量图」'); }
     };
     img.onerror = () => toast('导出图片失败，改用「导出矢量图」');
     img.src = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }));
+  }
+  function renderSchemeForExport(scheme) {
+    syncActiveScheme();
+    const keep = {}; for (const k of SCHEME_LAYOUT_KEYS) keep[k] = model[k];
+    const keepMemo = renderMemo, keepLinks = installedLinks;
+    try {
+      if (scheme.id !== model.activeSchemeId) {
+        for (const k of SCHEME_LAYOUT_KEYS) model[k] = scheme[k];
+        const all = placed(), mask = routeMask();
+        installedLinks = planProducts().flatMap(p => planLinks(p, all, mask, true));
+      }
+      renderMemo = null;
+      const e = exportBox(); if (!e) return null;
+      const inner = sceneMarkup(e.z, e.box, e.z, { noSel: true, embedImage: true });
+      return { e, inner };
+    } finally {
+      for (const k of SCHEME_LAYOUT_KEYS) model[k] = keep[k];
+      renderMemo = keepMemo; installedLinks = keepLinks;
+    }
+  }
+  function buildSchemeSheet(items) {
+    const margin = 56, gap = 56, cellW = 1600, cellH = 1200, titleH = 56;
+    const font = '-apple-system,PingFang SC,Microsoft YaHei,sans-serif';
+    const cols = items.length <= 3 ? items.length : Math.ceil(Math.sqrt(items.length));
+    const rows = Math.ceil(items.length / cols);
+    const sheetW = margin * 2 + cols * cellW + (cols - 1) * gap;
+    const sheetH = margin * 2 + rows * (titleH + cellH) + (rows - 1) * gap;
+    let defs = '', body = `<rect width="${sheetW}" height="${sheetH}" fill="#ffffff"/>`;
+    items.forEach((it, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      const cellX = margin + col * (cellW + gap), cellY = margin + row * (titleH + cellH + gap), drawY = cellY + titleH;
+      body += `<text x="${cellX + 4}" y="${cellY + 32}" font-size="28" font-weight="700" fill="#163c37" font-family="${font}">${esc(it.name)}</text>`;
+      const box = it.e.box, scale = Math.min(cellW / box.w, cellH / box.h);
+      const dw = box.w * scale, dh = box.h * scale;
+      const dx = cellX + (cellW - dw) / 2, dy = drawY + (cellH - dh) / 2;
+      const clip = 'scClip' + i;
+      defs += `<clipPath id="${clip}"><rect x="${dx}" y="${dy}" width="${dw}" height="${dh}"/></clipPath>`;
+      body += `<g clip-path="url(#${clip})"><g transform="translate(${dx - box.x * scale} ${dy - box.y * scale}) scale(${scale})">${it.inner}</g></g>`;
+      body += `<rect x="${dx}" y="${dy}" width="${dw}" height="${dh}" fill="none" stroke="#cbd8d4" stroke-width="2"/>`;
+    });
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}" viewBox="0 0 ${sheetW} ${sheetH}">${defs ? `<defs>${defs}</defs>` : ''}${body}</svg>`, width: sheetW, height: sheetH };
+  }
+  function exportSelectedSchemes(format) {
+    syncActiveScheme();
+    const schemes = Array.isArray(model.schemes) ? model.schemes : [];
+    if (!schemes.length) return toast('没有可导出的方案');
+    let picked = schemes.filter(s => (ui.exportSchemeIds || []).includes(s.id));
+    if (!picked.length && schemes.length === 1) picked = schemes.slice();
+    if (!picked.length) return toast('请先勾选要导出的方案');
+    for (const s of picked) {
+      const active = s.id === model.activeSchemeId;
+      const missing = (s.products || []).some(p => p.rooms.some(r => !(s.blocks || []).some(b => b.id === r.id)));
+      if (missing) return toast(`「${s.name}」还有必配房间未安装，请先装齐`);
+      const issues = active ? ui.issues : C.validate(Object.assign({}, model, schemeLayoutFields(s)));
+      if ((s.products || []).length && issues.length) return toast(`「${s.name}」还有需要处理的冲突，请先修正`);
+    }
+    const items = [];
+    for (const s of picked) {
+      const data = renderSchemeForExport(s); if (!data) return;
+      items.push({ name: s.name, ...data });
+    }
+    if (!items.length) return;
+    const suffix = items.length === 1 ? (schemes.length > 1 ? '-' + safeSchemeFilename(items[0].name) : '') : '-' + items.map(x => safeSchemeFilename(x.name)).join('-');
+    if (items.length === 1) {
+      const { e, inner } = items[0], svgText = schemeSvgWrap(e, inner);
+      if (format === 'svg') download(`平面分析${suffix}.svg`, svgText, 'image/svg+xml');
+      else downloadPngFromSvg(svgText, e.w * 2, e.h * 2, `平面分析${suffix}.png`);
+      return;
+    }
+    const sheet = buildSchemeSheet(items);
+    if (format === 'svg') download(`平面分析${suffix}.svg`, sheet.svg, 'image/svg+xml');
+    else {
+      const k = Math.min(1, 3200 / Math.max(sheet.width, sheet.height));
+      downloadPngFromSvg(sheet.svg, Math.round(sheet.width * k), Math.round(sheet.height * k), `平面分析${suffix}.png`);
+    }
   }
 
   // ---------- 杂项 ----------
