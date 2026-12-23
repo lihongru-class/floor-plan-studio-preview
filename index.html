@@ -122,6 +122,12 @@ footer .bad{color:var(--warn)}
 #workspaceTools #bar{gap:6px;padding:12px 16px;border:0}
 #workspaceTools #hint{padding:12px 16px}
 #workspaceTools #guide h2{margin:0;padding:18px 16px 12px;font-size:18px}
+#guide{position:relative}
+#workspaceTools #guide h2{padding-right:88px}
+#guide .hint-fold{position:absolute;right:12px;top:15px;z-index:2;padding:3px 9px;border:1px solid #d5e0de;border-radius:999px;background:#fff;color:#3c5d56;font-size:12px;line-height:1.5;cursor:pointer}
+#guide .hint-fold:hover{border-color:#91b5ad;background:#f4faf8;color:#144c46}
+#guide .hint-fold:focus-visible{outline:2px solid #10665b;outline-offset:2px}
+#guide.hint-folded #hint{display:none}
 #workspaceTools .grp{flex-wrap:wrap}
 #workspaceTools .actions{gap:5px}
 #workspaceTools .btn{padding:6px 9px}
@@ -193,6 +199,23 @@ body:not([data-phase="4"]) .demoActions{display:none}
 #productEditor .dimensions small{width:100%}
 #productEditor .dimensions input[type=number]{width:82px}
 #productEditor .dimensions [hidden]{display:none}
+#roomPanel{border:0;border-radius:16px;width:min(440px,calc(100vw - 28px));max-height:90vh;overflow:auto;padding:22px 24px;color:#193b37;box-shadow:0 22px 60px rgba(16,41,32,.25)}
+#roomPanel::backdrop{background:rgba(16,41,32,.4)}
+#roomPanel h2{margin:0 0 6px;font-size:18px}
+#roomPanel p{margin:0 0 14px;color:#596c65;font-size:12px;line-height:1.6}
+#roomPanel .rpRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+#roomPanel label{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:#29443d}
+#roomPanel input[type=text]{flex:1;min-width:0;padding:7px 9px;border:1px solid #cbd8d5;border-radius:8px;font:inherit;background:#fff;color:#193b37}
+#roomPanel input[type=number]{width:108px;padding:7px 9px;border:1px solid #cbd8d5;border-radius:8px;font:inherit;background:#fff;color:#193b37;font-variant-numeric:tabular-nums}
+#roomPanel input[type=color]{width:46px;height:34px;padding:2px;border:1px solid #cbd8d5;border-radius:8px;background:#fff;cursor:pointer}
+#roomPanel fieldset{border:1px solid #dde7e4;border-radius:10px;margin:14px 0 0;padding:12px 14px}
+#roomPanel legend{padding:0 5px;font-size:13px;font-weight:600;color:#29443d}
+#roomPanel .rpDoor{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#roomPanel .rpDoor b{width:34px;font-size:13px}
+#roomPanel .rpDoor .rpState{flex:1;min-width:110px;color:#5c736e;font-size:12px}
+#roomPanel .rpDoor .rpState.set{color:#10665b;font-weight:600}
+#roomPanel footer{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#roomPanelError{color:#ad3024;font-size:13px;min-height:20px;margin-top:10px}
 </style>
 </head>
 <body><style>
@@ -275,7 +298,7 @@ body:not([data-phase="4"]) .demoActions{display:none}
   <button class="step" data-step="5"><i>5</i>出图</button>
     </nav>
     <div id="panel" role="tabpanel">
-      <section id="guide"><h2 id="panelTitle"></h2><div id="hint"></div><div id="bar"></div></section>
+      <section id="guide"><h2 id="panelTitle"></h2><button type="button" id="hintFold" class="hint-fold" title="收起操作说明" aria-expanded="true">收起说明</button><div id="hint"></div><div id="bar"></div></section>
       <div id="lib"></div>
     </div>
   </aside>
@@ -1189,9 +1212,26 @@ if (typeof window !== 'undefined') window.Core = Core;
     1: '导入底图后会自动识别图上的尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
-    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；选中房间后拖动即可移动。靠近边线会吸附，重叠会自动弹到最近边线相邻处；超出场地或压到障碍物也会先放下并标红提醒，修好后提醒会消失；每间房只显示一个入口箭头和一个出口箭头，可拖动调整，缺失时可补加；相连的出口箭头对准入口箭头；相邻贴边时只保留前一个房间的出口箭头。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。空白处右键可量尺寸或量面积。',
+    4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。空白处右键可量尺寸或量面积。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。空白处右键可量尺寸或量面积。'
   };
+  // 操作说明可折叠，并把选择记在本机：下次打开或切换步骤都保持同样的折叠状态。
+  const HINT_FOLD_KEY='pab.hint.folded.v1';
+  let hintFolded=false;
+  try{hintFolded=localStorage.getItem(HINT_FOLD_KEY)==='1';}catch(e){}
+  function syncHintFold(){
+    const guide=$('guide'),btn=$('hintFold');if(!guide||!btn)return;
+    guide.classList.toggle('hint-folded',hintFolded);
+    btn.textContent=hintFolded?'展开说明':'收起说明';
+    btn.title=hintFolded?'展开操作说明':'收起操作说明';
+    btn.setAttribute('aria-expanded',String(!hintFolded));
+  }
+  if($('hintFold'))$('hintFold').onclick=()=>{
+    hintFolded=!hintFolded;
+    try{localStorage.setItem(HINT_FOLD_KEY,hintFolded?'1':'0');}catch(e){}
+    syncHintFold();
+  };
+  syncHintFold();
 
   // ---------- 状态 ----------
   function newModel() {
@@ -1243,8 +1283,8 @@ if (typeof window !== 'undefined') window.Core = Core;
   let ui = { step: 1, tool: 'paint', selected: null, stamp: null, overlap: false, calib: null, narrow: null, issues: [],
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
-    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null };
-  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null;
+    doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null };
+  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null;
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
@@ -1339,6 +1379,7 @@ if (typeof window !== 'undefined') window.Core = Core;
   }
   async function autoSaveBeforeSwitch(){
     if(held?.resize){toast('正在调整房间尺寸，请先松开鼠标');return false;}
+    if(roomResize){toast('正在调整房间尺寸，请先松开鼠标');return false;}
     if(ui.doorDrag)finishDoorDrag();
     let changed=false;
     if(held){
@@ -1657,6 +1698,23 @@ if (typeof window !== 'undefined') window.Core = Core;
     siteLabelWidthCache = { key, width };
     return width;
   }
+  // 房间名称和面积的白色底按真实文字宽度计算；同一段文字/字号只量一次。
+  const roomTextWidthCache = new Map();
+  function roomTextWidth(text, font, weight = '600') {
+    const key = weight + '|' + font.toFixed(2) + '|' + text;
+    const hit = roomTextWidthCache.get(key);
+    if (hit !== undefined) return hit;
+    let width = 0;
+    try {
+      siteLabelMeasure ||= document.createElement('canvas').getContext('2d');
+      siteLabelMeasure.font = weight + ' ' + font + 'px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+      width = siteLabelMeasure.measureText(text).width;
+    } catch (err) {}
+    if (!(width > 0)) for (const ch of text) width += (ch.codePointAt(0) > 255 ? 1 : .62) * font;
+    if (roomTextWidthCache.size > 800) roomTextWidthCache.clear();
+    roomTextWidthCache.set(key, width);
+    return width;
+  }
 
   // 轮廓路径缓存：同一个 cells 数组（没改过）只算一次
   const pathCache = new WeakMap();
@@ -1753,9 +1811,18 @@ if (typeof window !== 'undefined') window.Core = Core;
       const bb = cellsBox(b.cells);
       const cx = (bb.x0 + bb.x1) / 2 * g, cy = (bb.y0 + bb.y1) / 2 * g;
       const unit=Math.min(u,(bb.x1-bb.x0)*g/(Math.max(6,Array.from(b.name).length)*14),(bb.y1-bb.y0)*g/36);
-      const big = Math.min(bb.x1 - bb.x0, bb.y1 - bb.y0) * g > 34 * unit;
-      s += `<text x="${cx}" y="${cy - 2 * unit}" font-size="${13 * unit}" fill="#1d2129" text-anchor="middle" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(b.name)}</text>`;
-      s += `<text x="${cx}" y="${cy + 14 * unit}" font-size="${11.5 * unit}" fill="#4e5969" text-anchor="middle" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${fmtArea(b.cells)}㎡</text>`;
+      const areaText=fmtArea(b.cells)+'㎡';
+      const nameSize=13*unit,areaSize=11.5*unit,lineGap=2.2*unit,padX=6*unit;
+      const nameMid=cy-7.4*unit;
+      const areaMid=nameMid+nameSize*.5+lineGap+areaSize*.5;
+      const nameH=nameSize+4.8*unit,areaH=areaSize+4.6*unit;
+      const nameW=roomTextWidth(b.name,nameSize,'600')+padX*2;
+      const areaW=roomTextWidth(areaText,areaSize,'400')+padX*2;
+      s += `<g pointer-events="none" data-room-label="${esc(b.id)}">`;
+      s += `<rect x="${cx-nameW/2}" y="${nameMid-nameH/2}" width="${nameW}" height="${nameH}" rx="${Math.min(5*unit,nameH*.32)}" fill="#ffffff" fill-opacity="1"/>`;
+      s += `<rect x="${cx-areaW/2}" y="${areaMid-areaH/2}" width="${areaW}" height="${areaH}" rx="${Math.min(5*unit,areaH*.32)}" fill="#ffffff" fill-opacity="1"/>`;
+      s += `<text x="${cx}" y="${nameMid}" font-size="${nameSize}" fill="#1d2129" text-anchor="middle" dominant-baseline="central" font-weight="600" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(b.name)}</text>`;
+      s += `<text x="${cx}" y="${areaMid}" font-size="${areaSize}" fill="#4e5969" text-anchor="middle" dominant-baseline="central" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${areaText}</text></g>`;
     }
     // 第 3 步 · 钢笔预览：点、连线、闭合虚线、实时面积
     if (ui.pen && !opts.noSel) {
@@ -1889,7 +1956,8 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
     $('structureGuide').close();
     discardObstacleDraft();
-    held=null;roomDrag=null;groupDrag=null;ui.groupGhost=null;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
+    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
+    if(roomEditor.open)roomEditor.close();
     document.body.dataset.phase=n;
     $('panel').scrollTop=0;
     ui.directEdit=false;ui.siteFocus=false;ui.step = n; ui.tool = 'paint'; ui.stamp = null; ui.calib = null; ui.ghost = null;
@@ -2011,8 +2079,13 @@ if (typeof window !== 'undefined') window.Core = Core;
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 4) {
-      hint.textContent=ui.addDoorMark?'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。':'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动；重叠会自动弹到最近边线相邻处；仍有超出场地或压到障碍物等问题也会先放下并标红提醒，修好后提醒会消失；未贴紧的连接会自动补通道。每间房一个入口／出口箭头，可沿允许位置拖动；缺入口或出口时可点击补加，相连的出口箭头对准入口箭头；相邻贴边时只保留前一个房间的出口箭头。选中房间点「成组」再点选其他房间完成成组，拖动任意成员可整体移动，点「解组」还原。空白处右键可量尺寸或量面积。淡黄色为公共区。';
-      h='<button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>';
+      const doorBlock=ui.addDoorMark&&model.blocks.find(b=>b.id===ui.addDoorMark.id);
+      hint.textContent=ui.drawRoom
+        ?'创建房间：在画布上按住鼠标拖动，框选房间范围后松开即可建立；Esc 取消。创建后可拖动边角手柄自由拉伸、双击改名，右键打开属性面板。'
+        :ui.addDoorMark
+          ?(isFreeBlock(doorBlock)?'添加'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'位置：在画布上点选这间房任意一条边上的点即可放置；放置后可拖动调整，按 Esc 取消。':'添加标注模式：点击选中房间的边线附近，放置'+(ui.addDoorMark.key==='entry'?'入口':'出口')+'箭头标注；按 Esc 取消。')
+          :'选择产品后自动排布，或按清单逐间摆放；房间点到场地内或拖到位后松开即自动安装，选中后拖动即可移动。也可以点「创建房间」在画布上框选任意房间：自由房间支持拖动边角拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口。每间房可保留入口和出口箭头，贴边重合时沿边线错开显示。选中房间点「成组」再点选其他房间完成成组，点「解组」还原。空白处右键可量尺寸或量面积。淡黄色为公共区。';
+      h=`<button class="btn ${ui.drawRoom?'on':''}" id="createRoom" aria-pressed="${ui.drawRoom}">＋ 创建房间</button><button class="btn" id="bFit">适应窗口</button><button class="btn" id="bCheck">检查走道</button><button class="btn main" id="finishPlan">面积与出图</button>`;
     } else if (s === 5) {
       h += `<span class="grp"><button class="btn main" id="bPng">导出图片</button><button class="btn" id="bSvg">导出矢量图</button></span>`;
       h += `<span class="grp"><button class="btn" id="bSave">导出 JSON</button><button class="btn" id="bOpen">打开项目</button><button class="btn ghost" id="bNew">新建</button></span>`;
@@ -2043,6 +2116,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     brushCursor();
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('finishPlan',()=>switchStep(5));
+    on('createRoom', toggleRoomDraw);
     on('prevGuide',()=>switchStep(ui.step-1));
     on('nextGuide',()=>switchStep(ui.step+1));
     on('bImg', () => $('fileImg').click());
@@ -2731,18 +2805,19 @@ grant select on public.fp_projects to anon;`;
   function doorArrowPath(cx,cy,angle,color,pxUnit){
     return `<path d="M-4.5 0H4.5M1 -3.6L4.5 0L1 3.6" transform="translate(${cx} ${cy}) rotate(${angle}) scale(${pxUnit})" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
-  function doorLabels(s,key,coordScale,pxUnit,interactive=false){
+  function doorLabels(s,key,coordScale,pxUnit,interactive=false,offset=null){
     const color=key==='entry'?'#13795b':'#b04417';
     return doorLabelMarks(s,key).slice(0,1).map((m,i)=>{
-      const [x,y,side]=markPoint(s,m),X=x*coordScale,Y=y*coordScale;
+      const [x,y,side]=markPoint(s,m);
+      const X=x*coordScale+(offset?offset[0]*pxUnit:0),Y=y*coordScale+(offset?offset[1]*pxUnit:0);
       const w=48*pxUnit,h=20*pxUnit,fs=11.5*pxUnit;
       const attrs=interactive?` class="door-mark" data-door-block="${esc(s.r.id)}" data-door-key="${key}" data-door-index="${i}" pointer-events="all" style="cursor:${side%2?'ns-resize':'ew-resize'}"`:' pointer-events="none"';
       const textX=key==='entry'?X+4.5*pxUnit:X-4.5*pxUnit,arrowX=key==='entry'?X-13*pxUnit:X+13*pxUnit;
       return `<g${attrs}><title>${key==='entry'?'入口：箭头指向房间内':'出口：箭头指向房间外'}</title><rect x="${X-w/2}" y="${Y-h/2}" width="${w}" height="${h}" rx="${h/2}" fill="#ffffff" stroke="${color}" stroke-width="${1.3*pxUnit}"/><text x="${textX}" y="${Y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${key==='entry'?'入口':'出口'}</text>${doorArrowPath(arrowX,Y,doorArrowAngle(key,side),color,pxUnit)}</g>`;
     }).join('');
   }
-  function suppressedEntryMarks(shapes){
-    const hidden=new Set(),byId=new Map(shapes.map(s=>[s.r.id,s]));
+  function doorMarkerOffsets(shapes){
+    const offsets=new Map(),byId=new Map(shapes.map(s=>[s.r.id,s]));
     for(const [[aId,aKey],[bId,bKey]] of planEdges()){
       let exId,enId;
       if(aKey==='exit'&&bKey==='entry'){exId=aId;enId=bId;}
@@ -2754,9 +2829,10 @@ grant select on public.fp_projects to anon;`;
       if(!em||!im)continue;
       const [ex,ey,es]=markPoint(exitShape,em),[ix,iy,is]=markPoint(entryShape,im);
       if((es+2)%4!==is||Math.hypot(ex-ix,ey-iy)>1e-6)continue;
-      hidden.add(enId+'|entry');
+      if(es%2===1){offsets.set(exId+'|exit',[0,-12]);offsets.set(enId+'|entry',[0,12]);}
+      else{offsets.set(exId+'|exit',[-28,0]);offsets.set(enId+'|entry',[28,0]);}
     }
-    return hidden;
+    return offsets;
   }
   function connectionZones(a,b,ak='exit',bk='entry'){
     const zones=[];
@@ -2784,6 +2860,9 @@ grant select on public.fp_projects to anon;`;
   const editor=document.createElement('dialog');
   editor.id='productEditor';
   document.body.append(editor);
+  const roomEditor=document.createElement('dialog');
+  roomEditor.id='roomPanel';
+  document.body.append(roomEditor);
   function sizeLabel(r){
     if(r.sizeMode!=='flex')return `${r.w} × ${r.h} mm`;
     const interval=(a,b)=>a===b?a:`${a}–${b}`;
@@ -3128,7 +3207,7 @@ grant select on public.fp_projects to anon;`;
     editor.innerHTML=`<form id="productForm" novalidate><h2>${products.some(p=>p.id===editing.id)?'编辑':'创建'}产品</h2>
       <label>产品名称 <input id="productName" required maxlength="60" placeholder="输入销售使用的产品名" value="${esc(editing.name)}"></label>
       <h3>必配房间 · ${editing.rooms.length} 间</h3>
-      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿色箭头是入口，橙色箭头是出口；每间房只显示一个入口箭头和一个出口箭头。入口和出口都可以勾选多个边或角作为允许位置，系统会根据房间摆放位置自动选择最优位置并给出箭头；相连房间的出口箭头会对准入口箭头；相邻贴边时只保留前一个房间的出口箭头。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。每个入口和出口的「连接到」都可以选择「公共区」「不连接」或其他房间：未连接的出口默认通向公共区（即摆完房间后剩下的可用区域），也可以改成「不连接」；入口默认不连接，选「公共区」也会标为末端。未贴合时自动规划 1.5 米宽通道；相连房间贴在一起时，允许开门的重叠墙面必须超过 1500 mm。</p>
+      <p>尺寸单位为毫米，精度 50 mm。横向为宽，纵向为深。绿色箭头是入口，橙色箭头是出口；每间房只显示一个入口箭头和一个出口箭头。入口和出口都可以勾选多个边或角作为允许位置，系统会根据房间摆放位置自动选择最优位置并给出箭头；相连房间的出口箭头会对准入口箭头；入口和出口箭头始终保留，贴边重合时沿边线错开显示。选角后输入两个方向的允许距离，彩色线段上的位置均可连接。每个入口和出口的「连接到」都可以选择「公共区」「不连接」或其他房间：未连接的出口默认通向公共区（即摆完房间后剩下的可用区域），也可以改成「不连接」；入口默认不连接，选「公共区」也会标为末端。未贴合时自动规划 1.5 米宽通道；相连房间贴在一起时，允许开门的重叠墙面必须超过 1500 mm。</p>
       <div id="roomRows">${editing.rooms.map((r,i)=>`<fieldset>
         <figure class="roomDiagram">${diagram(r)}</figure><section>
         <div><input aria-label="色块" data-key="color" type="color" value="${esc(r.color)}">
@@ -3422,6 +3501,24 @@ grant select on public.fp_projects to anon;`;
     for(const s of allPlacedShapes())byId.set(s.r.id,s);
     return byId;
   }
+  // 自由房间（不依赖产品规则）沿用同一套门标几何：边编号 0上/1右/2下/3左，t 为边上的比例位置。
+  function isFreeBlock(b){return !!b&&!b.rule;}
+  function isRectBlock(b){
+    if(!b?.cells?.length)return false;
+    const bb=cellsBox(b.cells);
+    return (bb.x1-bb.x0)*(bb.y1-bb.y0)===b.cells.length;
+  }
+  function freeShape(b){
+    const bb=cellsBox(b.cells);
+    const r={id:b.id,name:b.name,color:b.color,entry:[],exit:[],publicExit:false,rotate:true};
+    const s={r,turn:0,x:bb.x0,y:bb.y0,w:bb.x1-bb.x0,h:bb.y1-bb.y0,mirrored:false,installed:true,free:true};
+    if(b.doors)s.doors=b.doors;
+    return s;
+  }
+  function shapeForBlock(b){
+    if(b.rule){const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);s.installed=true;if(b.doors)s.doors=b.doors;return s;}
+    return freeShape(b);
+  }
   function roomCellSetAll(){
     if(renderMemo){
       if(!renderMemo.occupied)renderMemo.occupied=allRoomCellsCached();
@@ -3642,7 +3739,7 @@ grant select on public.fp_projects to anon;`;
   }
   function beginDoorDrag(e,el){
     const id=el.dataset.doorBlock,key=el.dataset.doorKey,index=+el.dataset.doorIndex;
-    const b=model.blocks.find(x=>x.id===id);if(!b?.rule)return false;
+    const b=model.blocks.find(x=>x.id===id);if(!b)return false;
     ui.selected=id;ui.addDoorMark=null;
     ui.doorDrag={id,key,index,pointerId:e.pointerId,started:false};
     e.preventDefault();
@@ -3652,8 +3749,8 @@ grant select on public.fp_projects to anon;`;
   }
   function moveDoorMark(e){
     const d=ui.doorDrag;if(!d||d.pointerId!==e.pointerId)return;
-    const b=model.blocks.find(x=>x.id===d.id);if(!b?.rule)return;
-    const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);s.installed=true;
+    const b=model.blocks.find(x=>x.id===d.id);if(!b)return;
+    const s=shapeForBlock(b);
     const [,,wx,wy]=cellAt(e);
     if(!d.started){
       d.started=true;snap();
@@ -3675,22 +3772,22 @@ grant select on public.fp_projects to anon;`;
     if(d.started)refresh();else {renderBar();render();}
   }
   function startAddDoor(b,key){
-    const sb=placed().find(x=>x.r.id===b.id);
+    const sb=isFreeBlock(b)?freeShape(b):placed().find(x=>x.r.id===b.id);
     if(!sb)return;
     if(doorLabelMarks(sb,key).length)return toast('每间房只能标注一个'+(key==='entry'?'入口':'出口')+'，请拖动已有标注调整位置');
-    ui.selected=b.id;ui.addDoorMark={id:b.id,key};hideFloat();
+    ui.selected=b.id;ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;ui.addDoorMark={id:b.id,key};hideFloat();
     renderBar();render();
-    toast('请点击这间房的边线加'+(key==='entry'?'入口':'出口')+'标注，Esc 取消');
+    toast('请点击这间房边线上的任意一点放置'+(key==='entry'?'入口':'出口')+'标注，Esc 取消');
   }
   function addDoorMarkAt(e,cx,cy,wx,wy){
     const pending=ui.addDoorMark;if(!pending)return false;
     const b=model.blocks.find(x=>x.id===pending.id);
-    if(!b?.rule){ui.addDoorMark=null;renderBar();render();return true;}
-    const box=cellsBox(b.cells),s=shape(b.rule,b.turn,box.x0,box.y0,b.mirrored);s.installed=true;
+    if(!b){ui.addDoorMark=null;renderBar();render();return true;}
+    const box=cellsBox(b.cells),s=shapeForBlock(b),free=isFreeBlock(b);
     const spot=closestDoorSpot(s,allowedDoorBands(s,pending.key),wx/BASE,wy/BASE);
     const inside=cx>=box.x0&&cx<box.x1&&cy>=box.y0&&cy<box.y1;
-    const tol=Math.max(3,20/(view.z*BASE));
-    if(!spot||(!inside&&spot.dist>tol)){toast('请点击这间房的边线附近');return true;}
+    const tol=Math.max(3,(free?28:20)/(view.z*BASE));
+    if(!spot||(free?spot.dist>tol:(!inside&&spot.dist>tol))){toast('请点击这间房边线上的任意一点');return true;}
     if(doorLabelMarks(s,pending.key).length){ui.addDoorMark=null;renderBar();render();return true;}
     snap();
     if(!b.doors)b.doors={};
@@ -3700,15 +3797,49 @@ grant select on public.fp_projects to anon;`;
     toast('已添加'+(pending.key==='entry'?'入口':'出口')+'标注，可拖动调整');
     return true;
   }
+  function freeResizeHandles(b){
+    if(!isRectBlock(b))return '';
+    const bb=cellsBox(b.cells),size=9/view.z;
+    const x0=bb.x0*BASE,y0=bb.y0*BASE,w=(bb.x1-bb.x0)*BASE,h=(bb.y1-bb.y0)*BASE;
+    let html='';
+    for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+      const x=x0+(dx+1)*w/2,y=y0+(dy+1)*h/2;
+      const cursor=dx&&dy?(dx===dy?'nwse':'nesw'):dx?'ew':'ns';
+      html+=`<rect data-free-resize="${dx},${dy}" x="${(x-size/2).toFixed(2)}" y="${(y-size/2).toFixed(2)}" width="${size.toFixed(2)}" height="${size.toFixed(2)}" rx="${(size*.18).toFixed(2)}" fill="#ffffff" stroke="#10665b" stroke-width="${(size*.18).toFixed(2)}" style="pointer-events:all;cursor:${cursor}-resize"/>`;
+    }
+    return html;
+  }
+  function freeDoorGuide(s,key,z){
+    const col=key==='entry'?'#13795b':'#d05824',u=1/z;
+    return `<rect x="${s.x*BASE}" y="${s.y*BASE}" width="${s.w*BASE}" height="${s.h*BASE}" fill="${col}" fill-opacity=".06" stroke="${col}" stroke-width="${3.5*u}" stroke-dasharray="${8*u} ${5*u}" stroke-linejoin="round" pointer-events="none"/>`;
+  }
+  function roomDrawMarkup(){
+    if(!roomDraw)return '';
+    const x=roomDraw.x0*BASE,y=roomDraw.y0*BASE,w=(roomDraw.x1-roomDraw.x0+1)*BASE,h=(roomDraw.y1-roomDraw.y0+1)*BASE,u=1/view.z;
+    return `<g pointer-events="none"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#2f6bff" fill-opacity=".16" stroke="#2f6bff" stroke-width="${2.2*u}" stroke-dasharray="${7*u} ${4*u}"/>${measureLabel(x+w/2,y-12*u,`${w} × ${h} mm`,view.z)}</g>`;
+  }
   function productOverlay(){
     if(ui.step!==4)return '';
     let html='';
-    const all=placed(held?.s.r.id),hidden=held?new Set():suppressedEntryMarks(all);
+    const all=placed(held?.s.r.id),offsets=doorMarkerOffsets(all);
     for(const s of all){
       for(const key of ['entry','exit']){
         html+=rangeLines(s,key,BASE,5/view.z);
-        if(!hidden.has(s.r.id+'|'+key))html+=doorLabels(s,key,BASE,1/view.z,true);
+        html+=doorLabels(s,key,BASE,1/view.z,true,offsets.get(s.r.id+'|'+key)||null);
       }
+    }
+    // 自由创建的房间：入口/出口标注、选中缩放手柄、标注取点高亮。
+    for(const b of model.blocks){
+      if(b.rule)continue;
+      const s=freeShape(b);
+      if(ui.addDoorMark?.id===b.id)html+=freeDoorGuide(s,ui.addDoorMark.key,view.z);
+      for(const key of ['entry','exit'])html+=doorLabels(s,key,BASE,1/view.z,true,null);
+      if(ui.selected===b.id&&!held&&!ui.drawRoom&&!ui.addDoorMark&&!drag&&!stroke&&!roomResize&&!groupOfRoom(b.id))html+=freeResizeHandles(b);
+    }
+    html+=roomDrawMarkup();
+    if(roomResize?.moved){
+      const rb=model.blocks.find(x=>x.id===roomResize.id);
+      if(rb){const bb=cellsBox(rb.cells);html+=measureLabel((bb.x0+bb.x1)/2*BASE,bb.y0*BASE-13/view.z,`${(bb.x1-bb.x0)*BASE} × ${(bb.y1-bb.y0)*BASE} mm`,view.z);}
     }
     if(!held)return html;
     const {s,preview}=held;
@@ -4543,7 +4674,9 @@ grant select on public.fp_projects to anon;`;
     if(ui.step!==4&&ui.step!==5)return;
     if(e.target.closest?.('[data-opening], .door-mark'))return;
     const [cx,cy]=cellAt(e);
-    if(blockAt(cx,cy))return;
+    const block=blockAt(cx,cy);
+    if(block&&!block.rule&&ui.step===4){openRoomPanel(block.id);return;}
+    if(block)return;
     showMeasureMenu(e);
   });
 
@@ -4558,6 +4691,11 @@ grant select on public.fp_projects to anon;`;
     const [cx, cy, wx, wy] = cellAt(e);
     if(ui.measure){handleMeasureClick(wx,wy,e.detail);return;}
 
+    if(ui.step===4&&!held&&!ui.calib&&!ui.obstacleDraft&&!ui.entranceDraft&&!e.altKey){
+      if(ui.drawRoom){startRoomDraw(e,cx,cy);return;}
+      const resizeHandle=e.target.closest?.('[data-free-resize]');
+      if(resizeHandle&&startFreeResize(e,resizeHandle))return;
+    }
     if(ui.step===4&&!held&&!ui.calib&&!ui.obstacleDraft&&!ui.entranceDraft&&!ui.pen.pts.length&&!wand.strokes.length&&!e.altKey){
       if(ui.addDoorMark&&addDoorMarkAt(e,cx,cy,wx,wy))return;
       const markEl=e.target.closest?.('.door-mark');
@@ -4582,7 +4720,20 @@ grant select on public.fp_projects to anon;`;
           const box=C.bboxOf(b.cells);
           roomDrag={start:b,sx:e.clientX,sy:e.clientY,x:Math.floor((box.x0+box.x1)/2)-cx,y:Math.floor((box.y0+box.y1)/2)-cy};
           if(e.isTrusted)svg.setPointerCapture(e.pointerId);
-        }else drag={block:b,sx:e.clientX,sy:e.clientY,offx:cx-C.bboxOf(b.cells).x0,offy:cy-C.bboxOf(b.cells).y0};
+        }else{
+          const now=performance.now();
+          const isDouble=lastFreeClick&&lastFreeClick.id===b.id&&now-lastFreeClick.time<=420&&Math.hypot(e.clientX-lastFreeClick.x,e.clientY-lastFreeClick.y)<=14;
+          lastFreeClick={id:b.id,time:now,x:e.clientX,y:e.clientY};
+          if(isDouble){
+            lastFreeClick=null;drag=null;ui.ghost=null;
+            renderLib();render();
+            const rx=e.clientX,ry=e.clientY;
+            // 等这次点击的抬起/聚焦结束后再打开输入框，避免被紧随其后的 blur 关闭。
+            setTimeout(()=>{if(model.blocks.includes(b)&&!namebox.classList.contains('show'))startRename(b,rx,ry);},0);
+            return;
+          }
+          drag={block:b,sx:e.clientX,sy:e.clientY,offx:cx-C.bboxOf(b.cells).x0,offy:cy-C.bboxOf(b.cells).y0};
+        }
         renderLib();render();return;
       }
       if(e.target.closest('[data-site]')&&ui.step!==3){
@@ -4654,6 +4805,8 @@ grant select on public.fp_projects to anon;`;
   window.addEventListener('pointermove', e => {
     if(held?.resize?.id===e.pointerId)return updateResize(e);
     if(ui.doorDrag?.pointerId===e.pointerId)return moveDoorMark(e);
+    if(roomResize?.pointerId===e.pointerId)return updateFreeResize(e);
+    if(roomDraw?.pointerId===e.pointerId)return updateRoomDraw(e);
     if(groupDrag?.pointerId===e.pointerId)return moveGroupDrag(e);
     if(roomDrag?.start&&!held&&Math.hypot(e.clientX-roomDrag.sx,e.clientY-roomDrag.sy)>4)pickup(roomDrag.start.rule,roomDrag.start.turn);
     if(roomDrag&&held){
@@ -4705,6 +4858,8 @@ grant select on public.fp_projects to anon;`;
   window.addEventListener('pointerup', e => {
     if(held?.resize?.id===e.pointerId)return finishResize(e);
     if(ui.doorDrag?.pointerId===e.pointerId){finishDoorDrag();return;}
+    if(roomResize?.pointerId===e.pointerId){finishFreeResize(e);return;}
+    if(roomDraw?.pointerId===e.pointerId){finishRoomDraw(e);return;}
     if(groupDrag){finishGroupDrag();return;}
     if(roomDrag){
       roomDrag=null;
@@ -4763,18 +4918,22 @@ grant select on public.fp_projects to anon;`;
     if (ui.step !== 4) return;
     const [cx, cy] = cellAt(e);
     const b = blockAt(cx, cy);
-    if (b&&!b.rule) startRename(b, e.clientX, e.clientY);
+    if (b&&!b.rule&&!namebox.classList.contains('show')) startRename(b, e.clientX, e.clientY);
   });
 
   let spaceDown = false, shiftDown = false;
   window.addEventListener('keydown', e => {
-    if(!desk.hidden||editor.open||$('verifyWriter').open)return;
+    if(!desk.hidden||editor.open||roomEditor.open||$('verifyWriter').open)return;
     if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('savePlan').click();return;}
     if(!measureMenu.hidden&&e.key==='Escape'){e.preventDefault();measureMenu.hidden=true;return;}
     if(ui.measure&&!/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)){
       if(e.key==='Escape'){e.preventDefault();ui.measure=null;brushCursor();render();return;}
       if(e.key==='Enter'){e.preventDefault();if(ui.measure.mode==='area')finishMeasureArea();return;}
       if(e.code==='Space'){spaceDown=true;e.preventDefault();}
+      return;
+    }
+    if(ui.drawRoom){
+      if(e.key==='Escape'){e.preventDefault();cancelRoomDraw(true);return;}
       return;
     }
     if(ui.groupPick){
@@ -4805,7 +4964,7 @@ grant select on public.fp_projects to anon;`;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if (e.key === 'Enter' && ui.step === 3 && ui.step3Mode === 'pen' && ui.pen && ui.pen.pts.length >= 3) { e.preventDefault(); finishPen(); }
     if (e.key === 'Escape') {
-      ui.stamp = null; ui.calib = null; ui.selected = null; ui.ghost = null; ui.groupPick=null; ui.groupGhost=null;
+      ui.stamp = null; ui.calib = null; ui.selected = null; ui.ghost = null; ui.groupPick=null; ui.groupGhost=null; ui.drawRoom=false; roomDraw=null; ui.roomGhost=null;
       ui.pen = { pts: [], hover: null };
       hint.innerHTML = HINTS[ui.step]; renderBar(); renderLib(); render();
     }
@@ -4824,6 +4983,8 @@ grant select on public.fp_projects to anon;`;
   });
   // 指针在窗口外松开 / 手势被打断时，别把预览和拖拽状态留在画布上
   const dropInteract = () => {
+    if(roomDraw){roomDraw=null;ui.roomGhost=null;ui.drawRoom=false;renderBar();render();}
+    if(roomResize)cancelFreeResize();
     if(groupDrag||ui.groupGhost){groupDrag=null;ui.groupGhost=null;render();}
     if(ui.doorDrag){const d=ui.doorDrag;ui.doorDrag=null;if(d.started)refresh();}
     if(ui.addDoorMark){ui.addDoorMark=null;renderBar();render();}
@@ -4931,7 +5092,7 @@ grant select on public.fp_projects to anon;`;
 
   // ---------- 选中后的浮动工具 ----------
   function placeFloat() {
-    if(ui.doorDrag||ui.addDoorMark||ui.measure||groupDrag){floatEl.classList.remove('show');return;}
+    if(ui.doorDrag||ui.addDoorMark||ui.measure||groupDrag||roomResize){floatEl.classList.remove('show');return;}
     const b = ui.selected && model.blocks.find(x => x.id === ui.selected);
     function pop(x,y,items){
       const [left,top]=toScreen(x*BASE,y*BASE);
@@ -4990,11 +5151,12 @@ grant select on public.fp_projects to anon;`;
     const [sx, sy] = toScreen((bb.x0 + bb.x1) / 2 * g, bb.y0 * g);
     floatEl.style.left = sx + 'px'; floatEl.style.top = sy + 'px';
     floatEl.innerHTML =
-      `<button class="btn sm" id="fColor">换色</button><button class="btn sm" id="fRot">旋转</button>` +
+      `<button class="btn sm" id="fColor">换色</button><button class="btn sm" id="fProps">属性</button><button class="btn sm" id="fRot">旋转</button>` +
       `<button class="btn sm" id="fGroup">成组</button><button class="btn sm" id="fName">改名</button><button class="btn sm" id="fSave">存成卡片</button>` +
       `<button class="btn sm" id="fDel" style="color:#ff3b30">删除</button>`;
     floatEl.classList.add('show');
     $('fColor').onclick = e => showPalette(e.clientX, e.clientY, c => { snap(); b.color = c; refresh(); });
+    $('fProps').onclick = () => openRoomPanel(b.id);
     $('fRot').onclick = rotateSelected;
     $('fGroup').onclick = () => startGroupPick(b);
     $('fName').onclick = e => startRename(b, e.clientX, e.clientY);
@@ -5082,13 +5244,205 @@ grant select on public.fp_projects to anon;`;
     const cells = C.rotateCells(b.cells);
     const chk = C.canPlace(cells, model, b.id);
     if (!chk.ok) return toast(chk.reason);
-    snap(); b.cells = cells; refresh();
+    snap();
+    if(b.doors){
+      const nd={};
+      for(const key of ['entry','exit']){
+        if(!Array.isArray(b.doors[key]))continue;
+        nd[key]=b.doors[key].slice(0,1).map(m=>{
+          const p=markToPoint(m);
+          return pointToMark([p[1],1-p[0]]);
+        });
+      }
+      if(Object.keys(nd).length)b.doors=nd;else delete b.doors;
+    }
+    b.cells = cells; refresh();
   }
   function mirrorSelected() {
     const b = model.blocks.find(x => x.id === ui.selected); if (!b) return;
     if(groupOfRoom(b.id))return toast('成组房间请先解组后再镜像');
     if(!b.rule?.mirror)return toast('该房间禁止镜像');
     pickup(b.rule,b.turn,!b.mirrored,true);
+  }
+
+  // ---------- 自由房间：框选创建、自由拉伸、右键属性面板 ----------
+  const FREE_ROOM_COLORS=['#9fd5d1','#aec7f0','#efb3a4','#c6b7e7','#f6d58e','#b5e0c2','#f4b8cf','#b8c7d9'];
+  let roomPanelId=null;
+  function nextFreeRoomName(){
+    const used=new Set(model.blocks.map(b=>b.name));let n=model.blocks.length+1;
+    while(used.has('房间 '+n))n++;
+    return '房间 '+n;
+  }
+  function freeRoomColor(){
+    const counts=new Map();
+    for(const b of model.blocks){const k=String(b.color||'').toLowerCase();counts.set(k,(counts.get(k)||0)+1);}
+    let best=FREE_ROOM_COLORS[0],score=Infinity;
+    for(const c of FREE_ROOM_COLORS){const n=counts.get(c)||0;if(n<score){score=n;best=c;}}
+    return best;
+  }
+  function toggleRoomDraw(){
+    if(held?.resize)return toast('正在调整房间尺寸，请先松开鼠标');
+    if(ui.step!==4)return;
+    if(ui.drawRoom)return cancelRoomDraw(true);
+    ui.drawRoom=true;roomDraw=null;ui.roomGhost=null;
+    ui.groupPick=null;ui.addDoorMark=null;ui.doorDrag=null;ui.measure=null;
+    if(held){held=null;roomDrag=null;}
+    ui.selected=null;hideFloat();measureMenu.hidden=true;renderBar();render();
+    toast('在画布上按住鼠标拖动，框选房间范围');
+  }
+  function cancelRoomDraw(deactivate=false){
+    roomDraw=null;ui.roomGhost=null;
+    if(deactivate)ui.drawRoom=false;
+    renderBar();render();
+  }
+  function startRoomDraw(e,cx,cy){
+    if(ui.step!==4||!ui.drawRoom||e.button!==0)return false;
+    roomDraw={pointerId:e.pointerId,sx:cx,sy:cy,x0:cx,y0:cy,x1:cx,y1:cy,moved:false};
+    ui.roomGhost={kind:'free-room',cells:[[cx,cy]]};
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    render();
+    return true;
+  }
+  function updateRoomDraw(e){
+    if(!roomDraw||roomDraw.pointerId!==e.pointerId)return;
+    const [cx,cy]=cellAt(e);
+    roomDraw.x0=Math.min(roomDraw.sx,cx);roomDraw.y0=Math.min(roomDraw.sy,cy);
+    roomDraw.x1=Math.max(roomDraw.sx,cx);roomDraw.y1=Math.max(roomDraw.sy,cy);
+    roomDraw.moved=roomDraw.x0!==roomDraw.x1||roomDraw.y0!==roomDraw.y1;
+    render();
+  }
+  function finishRoomDraw(e){
+    if(!roomDraw||roomDraw.pointerId!==e.pointerId)return;
+    updateRoomDraw(e);
+    const d=roomDraw;roomDraw=null;ui.roomGhost=null;
+    const w=d.x1-d.x0+1,h=d.y1-d.y0+1;
+    if(!d.moved){ui.drawRoom=true;render();toast('按住鼠标拖动框选房间范围');return;}
+    if(w*h>1000000){ui.drawRoom=false;renderBar();render();toast('框选范围过大，请分块创建或缩小范围');return;}
+    snap();
+    const b={id:uid(),name:nextFreeRoomName(),color:freeRoomColor(),cells:C.rectCells(d.x0,d.y0,w,h)};
+    model.blocks.push(b);
+    ui.selected=b.id;ui.drawRoom=false;
+    refresh();
+    const issue=ui.issues.find(it=>it.blockId===b.id);
+    toast(issue?'已创建房间，但提醒：'+issue.message:`已创建房间 ${w*BASE} × ${h*BASE} mm · 可拖动边角拉伸，双击改名`);
+  }
+  function startFreeResize(e,handle){
+    if(ui.step!==4||held)return false;
+    const b=model.blocks.find(x=>x.id===ui.selected&&!x.rule);
+    if(!b)return false;
+    if(groupOfRoom(b.id)){toast('成组房间请先解组后再拉伸');return false;}
+    if(!isRectBlock(b))return false;
+    const parts=String(handle.getAttribute('data-free-resize')||'').split(',');if(parts.length!==2)return false;
+    const [dx,dy]=parts.map(Number);if(![dx,dy].every(n=>n===-1||n===0||n===1))return false;
+    const bb=cellsBox(b.cells);
+    roomResize={id:b.id,dx,dy,pointerId:e.pointerId,sx:e.clientX,sy:e.clientY,x0:bb.x0,y0:bb.y0,x1:bb.x1,y1:bb.y1,startCells:b.cells.map(c=>[c[0],c[1]]),moved:false};
+    ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;ui.addDoorMark=null;
+    hideFloat();
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    render();return true;
+  }
+  function updateFreeResize(e){
+    if(!roomResize||roomResize.pointerId!==e.pointerId)return;
+    const r=roomResize,b=model.blocks.find(x=>x.id===r.id);if(!b)return;
+    const dcx=Math.round((e.clientX-r.sx)/(BASE*view.z)),dcy=Math.round((e.clientY-r.sy)/(BASE*view.z));
+    if(!r.moved&&dcx===0&&dcy===0)return;
+    let x0=r.x0,y0=r.y0,x1=r.x1,y1=r.y1;
+    if(r.dx<0)x0=Math.min(r.x0+dcx,r.x1-1);else if(r.dx>0)x1=Math.max(r.x1+dcx,r.x0+1);
+    if(r.dy<0)y0=Math.min(r.y0+dcy,r.y1-1);else if(r.dy>0)y1=Math.max(r.y1+dcy,r.y0+1);
+    if(!r.moved){snap();r.moved=true;}
+    b.cells=C.rectCells(x0,y0,x1-x0,y1-y0);
+    render();
+  }
+  function finishFreeResize(e){
+    if(!roomResize||roomResize.pointerId!==e.pointerId)return;
+    updateFreeResize(e);
+    const r=roomResize;roomResize=null;
+    if(r.moved){
+      refresh();
+      const b=model.blocks.find(x=>x.id===r.id);
+      if(b){const bb=cellsBox(b.cells);toast(`房间尺寸 ${(bb.x1-bb.x0)*BASE} × ${(bb.y1-bb.y0)*BASE} mm · ${fmtArea(b.cells)}㎡`);}
+    }else render();
+  }
+  function cancelFreeResize(){
+    if(!roomResize)return;
+    const r=roomResize;roomResize=null;
+    const b=model.blocks.find(x=>x.id===r.id);
+    if(b&&r.moved){b.cells=r.startCells.map(c=>[c[0],c[1]]);if(history.length)history.pop();}
+    render();
+  }
+  function roomDoorState(b,key){
+    const mark=b?.doors?.[key]?.[0];
+    if(!mark)return '<span class="rpState">未设置</span>';
+    const side=((mark.side%4)+4)%4;
+    return `<span class="rpState set">已设置 · ${['上侧','右侧','下侧','左侧'][side]}边</span>`;
+  }
+  function renderRoomPanel(b){
+    const bb=cellsBox(b.cells),w=(bb.x1-bb.x0)*BASE,h=(bb.y1-bb.y0)*BASE;
+    const color=/^#[0-9a-f]{6}$/i.test(b.color||'')?b.color:'#9fd5d1';
+    roomEditor.innerHTML=`<form id="roomForm" novalidate>
+      <h2>房间属性</h2>
+      <p>改动按房间左上角定位；宽、深以 50 mm 为一步。超出场地或压到障碍物会标红提醒，不会阻止修改。</p>
+      <div class="rpRow"><label for="rpName">名称</label><input id="rpName" type="text" maxlength="36" required value="${esc(b.name)}" autocomplete="off"></div>
+      <div class="rpRow"><label for="rpW">宽 <input id="rpW" type="number" min="50" step="50" value="${w}"> mm</label><label for="rpH">深 <input id="rpH" type="number" min="50" step="50" value="${h}"> mm</label></div>
+      <div class="rpRow"><label for="rpColor">颜色</label><input id="rpColor" type="color" value="${color}"></div>
+      <fieldset><legend>入口 / 出口位置</legend>
+        <div class="rpDoor"><b>入口</b>${roomDoorState(b,'entry')}<button type="button" class="btn sm" id="rpPickEntry">在画布上选入口位置</button>${b.doors?.entry?.length?'<button type="button" class="btn sm" id="rpClearEntry">清除入口</button>':''}</div>
+        <div class="rpDoor"><b>出口</b>${roomDoorState(b,'exit')}<button type="button" class="btn sm" id="rpPickExit">在画布上选出口位置</button>${b.doors?.exit?.length?'<button type="button" class="btn sm" id="rpClearExit">清除出口</button>':''}</div>
+      </fieldset>
+      <div id="roomPanelError" role="alert"></div>
+      <footer><button type="button" class="btn" id="rpCancel">取消</button><button type="submit" class="btn main">保存修改</button></footer>
+    </form>`;
+    $('rpCancel').onclick=()=>roomEditor.close();
+    $('roomForm').onsubmit=e=>{e.preventDefault();applyRoomPanel();};
+    $('rpPickEntry').onclick=()=>applyRoomPanel({pick:'entry'});
+    $('rpPickExit').onclick=()=>applyRoomPanel({pick:'exit'});
+    if($('rpClearEntry'))$('rpClearEntry').onclick=()=>clearRoomDoor(b,'entry');
+    if($('rpClearExit'))$('rpClearExit').onclick=()=>clearRoomDoor(b,'exit');
+  }
+  function closeRoomPanel(){if(roomEditor.open)roomEditor.close();roomPanelId=null;}
+  function openRoomPanel(id){
+    const b=model.blocks.find(x=>x.id===id&&!x.rule);if(!b)return;
+    ui.selected=id;roomPanelId=id;
+    ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;roomResize=null;
+    ui.groupPick=null;ui.addDoorMark=null;ui.doorDrag=null;ui.measure=null;
+    measureMenu.hidden=true;renderBar();renderLib();render();hideFloat();
+    renderRoomPanel(b);
+    if(!roomEditor.open)roomEditor.showModal();
+  }
+  function clearRoomDoor(b,key){
+    if(!b?.doors?.[key]?.length)return;
+    snap();delete b.doors[key];if(!Object.keys(b.doors).length)delete b.doors;
+    refresh();renderRoomPanel(b);
+  }
+  function applyRoomPanel(opts={}){
+    const b=model.blocks.find(x=>x.id===roomPanelId&&!x.rule);if(!b)return false;
+    const nameEl=$('rpName'),wEl=$('rpW'),hEl=$('rpH'),colorEl=$('rpColor'),err=$('roomPanelError');
+    const fail=msg=>{if(err)err.textContent=msg;return false;};
+    const name=nameEl?nameEl.value.trim():'';
+    if(!name){fail('请填写房间名称');nameEl?.focus();return false;}
+    const wv=wEl?.valueAsNumber,hv=hEl?.valueAsNumber;
+    if(!Number.isFinite(wv)||!Number.isFinite(hv)||wv<BASE||hv<BASE)return fail(`宽和深至少为 ${BASE} mm`);
+    const cols=Math.max(1,Math.round(wv/BASE)),rows=Math.max(1,Math.round(hv/BASE));
+    if(cols>2000||rows>2000||cols*rows>1000000)return fail('尺寸过大：宽和深最多 100 m，面积最多 2500 ㎡');
+    if(!/^#[0-9a-f]{6}$/i.test(colorEl?.value||''))return fail('请选择有效颜色');
+    const color=colorEl.value.toLowerCase();
+    const bb=cellsBox(b.cells),curCols=bb.x1-bb.x0,curRows=bb.y1-bb.y0;
+    const sizeChanged=cols!==curCols||rows!==curRows;
+    const changed=name!==b.name||color!==String(b.color||'').toLowerCase()||sizeChanged;
+    if(changed){
+      snap();
+      b.name=name;b.color=color;
+      if(sizeChanged)b.cells=C.rectCells(bb.x0,bb.y0,cols,rows);
+      ui.selected=b.id;
+    }
+    roomEditor.close();roomPanelId=null;
+    if(changed)refresh();else render();
+    if(opts.pick){
+      ui.selected=b.id;ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;ui.groupPick=null;ui.addDoorMark={id:b.id,key:opts.pick};
+      renderBar();render();hideFloat();
+      toast('请在画布上点选这间房任意一条边上的点，放置'+(opts.pick==='entry'?'入口':'出口')+'位置');
+    }else if(changed)toast('房间属性已更新');
+    return true;
   }
 
   function showPalette(x, y, cb) {
