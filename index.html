@@ -1303,7 +1303,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
     doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null, printRatio: '3:2', printOrient: 'landscape', printDraw: false, printGhost: null };
-  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null;
+  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null, renderRaf = 0, floatMenuKey = '';
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
@@ -1610,8 +1610,10 @@ if (typeof window !== 'undefined') window.Core = Core;
       if(localStorage.getItem(LS_PROJECT)&&!await records('get','legacy')){
         model.name||='原有项目';await records('put',{id:'legacy',model,time:Date.now()});
       }
-      await cloudResume();
       await home();
+      // 云同步放到后台，先显示本机项目和首页，避免登录后的网络等待拖慢首屏。
+      if(cloudLoggedIn())cloudResume().then(()=>{if(!desk.hidden)home();});
+      else cloudResume();
     };
   }
 
@@ -2026,7 +2028,12 @@ if (typeof window !== 'undefined') window.Core = Core;
     return s;
   }
 
+  function renderSoon(){
+    if(renderRaf)return;
+    renderRaf=requestAnimationFrame(()=>{renderRaf=0;render();});
+  }
   function render() {
+    if(renderRaf){cancelAnimationFrame(renderRaf);renderRaf=0;}
     const previousMemo=renderMemo;
     renderMemo={shapes:null,byId:null,marks:doorMarksCache};
     try {
@@ -3074,7 +3081,7 @@ grant select on public.fp_projects to anon;`;
     held.preview=!!candidate;
     held.conflict=null;
     $('liveSize').textContent=`${r.w} × ${r.h} mm · ${candidate?'在场地内':'超出场地'}`;
-    render();
+    renderSoon();
   }
   function finishResize(e){
     updateResize(e);
@@ -4001,7 +4008,7 @@ grant select on public.fp_projects to anon;`;
     if(!spot)return;
     b.doors[d.key][d.index]=spot.mark;
     invalidateDoorMarksFor(d.id,d.key);
-    render();
+    renderSoon();
   }
   function finishDoorDrag(){
     if(!ui.doorDrag)return;
@@ -4123,7 +4130,7 @@ grant select on public.fp_projects to anon;`;
     const [,,wx,wy]=cellAt(e),asp=printAspect(d.ratio,d.orient),dx=wx-d.ox,dy=wy-d.oy;
     const w=Math.max(Math.max(Math.abs(dx),Math.abs(dy)*asp),12/Math.max(view.z,.0001)),h=w/asp;
     ui.printGhost={x:dx>=0?d.ox:d.ox-w,y:dy>=0?d.oy:d.oy-h,w,h,ratio:d.ratio,orient:d.orient};
-    render();
+    renderSoon();
   }
   function finishPrintFrameDrag(e){
     if(!printFrameDrag||printFrameDrag.pointerId!==e.pointerId)return;
@@ -4311,6 +4318,7 @@ grant select on public.fp_projects to anon;`;
     if(!ui.issues.length&&toastEl.classList.contains('show')&&toastEl.textContent.startsWith('已放上，但提醒：')){
       clearTimeout(toastTimer);toastEl.classList.remove('show');
     }
+    floatMenuKey='';
     save(); renderBar(); renderLib(); render();
     scheduleCorridorPrompt();
   }
@@ -4763,7 +4771,7 @@ grant select on public.fp_projects to anon;`;
 
   function movePillarLasso(e) {
     const l=ui.pillarLasso; if(!l||l.id!==e.pointerId)return;
-    addLassoPoint(e); render();
+    addLassoPoint(e); renderSoon();
   }
 
   async function finishPillarLasso(e) {
@@ -4880,7 +4888,7 @@ grant select on public.fp_projects to anon;`;
     if (d.index<0) d.box = {x0:Math.min(d.x,x),y0:Math.min(d.y,y),x1:Math.max(d.x,x)+1,y1:Math.max(d.y,y)+1};
     else if (d.resizing) d.box = {...o,x1:Math.max(o.x0+1,o.x1+dx),y1:Math.max(o.y0+1,o.y1+dy)};
     else d.box = {x0:o.x0+dx,y0:o.y0+dy,x1:o.x1+dx,y1:o.y1+dy};
-    render();
+    renderSoon();
   }
 
   function finishObstacleEdit(e) {
@@ -5032,7 +5040,7 @@ grant select on public.fp_projects to anon;`;
     const [,,wx,wy]=cellAt(e);
     const edge=openingAt(ui.entranceEdges,wx/BASE,wy/BASE,openingWidth(drag.original));
     if (edge) opening.edge=edge;
-    render();
+    renderSoon();
   }
   function finishOpeningEdit(e) {
     moveOpeningEdit(e); ui.openingDrag=null; renderBar(); render();
@@ -5278,13 +5286,13 @@ grant select on public.fp_projects to anon;`;
       if(!publicLabelDrag.moved){publicLabelDrag.moved=true;snap();if(!model.publicLabel)model.publicLabel={x:publicLabelDrag.ox,y:publicLabelDrag.oy};}
       const [,,wx,wy]=cellAt(e);
       model.publicLabel={x:Math.round((wx-publicLabelDrag.dx)/5)*5,y:Math.round((wy-publicLabelDrag.dy)/5)*5};
-      render();return;
+      renderSoon();return;
     }
     if(textDrag?.pointerId===e.pointerId){
       if(!textDrag.moved&&Math.hypot(e.clientX-textDrag.sx,e.clientY-textDrag.sy)<=4)return;
       if(!textDrag.moved){textDrag.moved=true;snap();}
       const [,,wx,wy]=cellAt(e),t=(model.texts||[]).find(x=>x.id===textDrag.id);
-      if(t){t.x=Math.round((wx-textDrag.dx)/5)*5;t.y=Math.round((wy-textDrag.dy)/5)*5;render();}
+      if(t){t.x=Math.round((wx-textDrag.dx)/5)*5;t.y=Math.round((wy-textDrag.dy)/5)*5;renderSoon();}
       return;
     }
     if(groupDrag?.pointerId===e.pointerId)return moveGroupDrag(e);
@@ -5292,7 +5300,7 @@ grant select on public.fp_projects to anon;`;
     if(roomDrag&&held){
       const [x,y]=cellAt(e),s=held.s;
       if(x+roomDrag.x!==s.x+Math.floor(s.w/2)||y+roomDrag.y!==s.y+Math.floor(s.h/2)){
-        previewAt(x+roomDrag.x,y+roomDrag.y);render();
+        previewAt(x+roomDrag.x,y+roomDrag.y);renderSoon();
       }
       return;
     }
@@ -5305,7 +5313,7 @@ grant select on public.fp_projects to anon;`;
       if(Math.hypot(e.clientX-panning.x,e.clientY-panning.y)>5)suppressContextMenu=true;
       if (panning.moveImg) { model.img.ox = panning.ox + dx; model.img.oy = panning.oy + dy; }
       else { view.cx = panning.cx - dx; view.cy = panning.cy - dy; }
-      render(); return;
+      renderSoon(); return;
     }
     // 第 3 步：鼠标跟着走一个点，像钢笔 / 百度地图量面积
     if (ui.step === 3 && ui.pen && ui.step3Mode === 'pen') {
@@ -5315,7 +5323,7 @@ grant select on public.fp_projects to anon;`;
         const h = ui.pen.hover;
         if (!h || Math.abs(h.x - wx) > model.grid * 0.05 || Math.abs(h.y - wy) > model.grid * 0.05) {
           ui.pen.hover = { x: wx, y: wy };
-          render();
+          renderSoon();
         }
       }
       return;
@@ -5392,7 +5400,7 @@ grant select on public.fp_projects to anon;`;
     view.z = Math.max(0.004, Math.min(4, view.z * k));
     const W = stage.clientWidth, H = stage.clientHeight;
     view.cx = wx - (sx - W / 2) / view.z; view.cy = wy - (sy - H / 2) / view.z;
-    render();
+    renderSoon();
   }, { passive: false });
 
   svg.addEventListener('dblclick', e => {
@@ -5528,14 +5536,14 @@ grant select on public.fp_projects to anon;`;
   }
   function updateGhostFromPreset(e, p) {
     const r = stage.getBoundingClientRect();
-    if (e.clientX < r.left) { ui.ghost = null; render(); return; }
+    if (e.clientX < r.left) { ui.ghost = null; renderSoon(); return; }
     const [cx, cy] = cellAt(e);
     const res = stampCells(cx, cy, p);
-    if (!res) { ui.ghost = null; render(); return; }
-    if (res.opening) { ui.ghost = { cells: C.insideCellsOfEdge(res.opening, C.cellSet(model.boundary)), ok: true, opening: res.opening }; render(); return; }
+    if (!res) { ui.ghost = null; renderSoon(); return; }
+    if (res.opening) { ui.ghost = { cells: C.insideCellsOfEdge(res.opening, C.cellSet(model.boundary)), ok: true, opening: res.opening }; renderSoon(); return; }
     const chk = C.canPlace(res, model, null);
     ui.ghost = { cells: res, ok: chk.ok, reason: chk.reason, preset: p };
-    render();
+    renderSoon();
   }
   function updateGhostFromBlock(e, b, d) {
     const [cx, cy] = cellAt(e);
@@ -5544,7 +5552,7 @@ grant select on public.fp_projects to anon;`;
     const cells = b.cells.map(([x, y]) => [x - bb.x0 + nx, y - bb.y0 + ny]);
     const chk = C.canPlace(cells, model, b.id, !b.rule && b.columns !== false);
     ui.ghost = { cells, ok: chk.ok, reason: chk.reason };
-    render();
+    renderSoon();
   }
   function placeStamp(cx, cy, p) {
     const res = stampCells(cx, cy, p);
@@ -5600,13 +5608,17 @@ grant select on public.fp_projects to anon;`;
 
   // ---------- 选中后的浮动工具 ----------
   function placeFloat() {
-    if(ui.doorDrag||ui.addDoorMark||ui.measure||groupDrag||roomResize||ui.textPlace||textEntry||textDrag){floatEl.classList.remove('show');return;}
+    if(ui.doorDrag||ui.addDoorMark||ui.measure||groupDrag||roomResize||ui.textPlace||textEntry||textDrag){floatEl.classList.remove('show');floatMenuKey='';return;}
     const b = ui.selected && model.blocks.find(x => x.id === ui.selected);
-    function pop(x,y,items){
+    function pop(x,y,items,key){
       const [left,top]=toScreen(x*BASE,y*BASE);
-      floatEl.replaceChildren();
-      for(const [label,fn] of items){
-        const btn=document.createElement('button');btn.className='btn sm';btn.textContent=label;btn.onclick=fn;floatEl.append(btn);
+      const sig=key||items.map(([label])=>label).join('|');
+      if(floatMenuKey!==sig){
+        floatMenuKey=sig;
+        floatEl.replaceChildren();
+        for(const [label,fn] of items){
+          const btn=document.createElement('button');btn.className='btn sm';btn.textContent=label;btn.onclick=fn;floatEl.append(btn);
+        }
       }
       floatEl.classList.add('show');
       const half=floatEl.offsetWidth/2+5;
@@ -5617,34 +5629,34 @@ grant select on public.fp_projects to anon;`;
       const t=(Array.isArray(model.texts)?model.texts:[]).find(x=>x.id===ui.selectedText);
       if(t){
         const lift=16/Math.max(view.z,0.001);
-        return pop(t.x/BASE,(t.y-lift)/BASE,[['编辑文字',()=>beginTextEntry(t.x,t.y,t)],['删除',deleteSelectedText]]);
+        return pop(t.x/BASE,(t.y-lift)/BASE,[['编辑文字',()=>beginTextEntry(t.x,t.y,t)],['删除',deleteSelectedText]],'text:'+t.id);
       }
       ui.selectedText=null;
     }
     if(held&&held.preview!==null&&!held.resize&&!roomDrag){
       const s=held.s;
-      return pop(s.x+s.w/2,s.y,[['旋转',()=>s.r.rotate?$('turnRoom').click():toast('该房间禁止旋转')],['取消',()=>$('dropRoom').click()]]);
+      return pop(s.x+s.w/2,s.y,[['旋转',()=>s.r.rotate?$('turnRoom').click():toast('该房间禁止旋转')],['取消',()=>$('dropRoom').click()]],'held:'+s.r.id+':'+s.r.rotate);
     }
     if(ui.obstacleDraft&&!ui.obstacleDrag&&ui.obstacleDraft[ui.obstacleIndex]){
       const box=C.bboxOf(ui.obstacleDraft[ui.obstacleIndex].cells);
-      return pop((box.x0+box.x1)/2,box.y0,[['删除',removeDraftObstacle],['完成',()=>{ui.directEdit=true;confirmObstacles();}]]);
+      return pop((box.x0+box.x1)/2,box.y0,[['删除',removeDraftObstacle],['完成',()=>{ui.directEdit=true;confirmObstacles();}]],'obs:'+ui.obstacleIndex);
     }
     if(ui.entranceDraft&&!ui.openingDrag&&selectedOpening()){
       const [x,y,a,b]=selectedOpening().edge;
-      return pop((x+a)/2,(y+b)/2,[['删除',deleteOpening],['完成',confirmEntrances]]);
+      return pop((x+a)/2,(y+b)/2,[['删除',deleteOpening],['完成',confirmEntrances]],'opening:'+selectedOpening().id);
     }
     if(ui.groupPick&&ui.step===4&&!held){
       const bs=ui.groupPick.map(id=>model.blocks.find(x=>x.id===id)).filter(Boolean);
       if(!bs.length){ui.groupPick=null;ui.selected=null;floatEl.classList.remove('show');return;}
       let x0=Infinity,y0=Infinity,x1=-Infinity;
       for(const m of bs){const bb=C.bboxOf(m.cells);x0=Math.min(x0,bb.x0);y0=Math.min(y0,bb.y0);x1=Math.max(x1,bb.x1);}
-      return pop((x0+x1)/2,y0,[[`完成成组（${bs.length}）`,finishGroupPick],['取消多选',cancelGroupPick]]);
+      return pop((x0+x1)/2,y0,[[`完成成组（${bs.length}）`,finishGroupPick],['取消多选',cancelGroupPick]],'gpick:'+bs.length+':'+bs.map(m=>m.id).join(','));
     }
     if(ui.step===4&&!held&&b){
       const grp=groupOfRoom(b.id);
       if(grp){
         const gb=groupBounds(grp);
-        if(gb)return pop((gb.x0+gb.x1)/2,gb.y0,[['解组',()=>ungroupSelected(grp)]]);
+        if(gb)return pop((gb.x0+gb.x1)/2,gb.y0,[['解组',()=>ungroupSelected(grp)]],'group:'+grp.id);
       }
     }
     if(b?.rule&&ui.step===4&&!held){
@@ -5660,30 +5672,33 @@ grant select on public.fp_projects to anon;`;
         ['编辑',()=>{const product=planProductForRoom(b.id);if(product)editProduct(product);}],
         ['取下',()=>{snap();model.blocks=model.blocks.filter(v=>v!==b);ui.selected=null;refresh();}]
       );
-      return pop((bb.x0+bb.x1)/2,bb.y0,items);
+      return pop((bb.x0+bb.x1)/2,bb.y0,items,'rule:'+b.id+':'+items.map(x=>x[0]).join('|'));
     }
-    if (!b || ui.step !== 4 || drag || stroke) { floatEl.classList.remove('show'); return; }
+    if (!b || ui.step !== 4 || drag || stroke) { floatEl.classList.remove('show'); floatMenuKey=''; return; }
     const bb = C.bboxOf(b.cells), g = BASE;
     const [sx, sy] = toScreen((bb.x0 + bb.x1) / 2 * g, bb.y0 * g);
+    if(floatMenuKey!=='free:'+b.id){
+      floatMenuKey='free:'+b.id;
+      floatEl.innerHTML =
+        `<button class="btn sm" id="fColor">换色</button><button class="btn sm" id="fProps">属性</button><button class="btn sm" id="fRot">旋转</button>` +
+        `<button class="btn sm" id="fGroup">成组</button><button class="btn sm" id="fName">改名</button><button class="btn sm" id="fSave">存成卡片</button>` +
+        `<button class="btn sm" id="fDel" style="color:#ff3b30">删除</button>`;
+      $('fColor').onclick = e => showPalette(e.clientX, e.clientY, c => { snap(); b.color = c; refresh(); });
+      $('fProps').onclick = () => openRoomPanel(b.id);
+      $('fRot').onclick = rotateSelected;
+      $('fGroup').onclick = () => startGroupPick(b);
+      $('fName').onclick = e => startRename(b, e.clientX, e.clientY);
+      $('fDel').onclick = () => { snap(); model.blocks = model.blocks.filter(x => x.id !== b.id); ui.selected = null; refresh(); };
+      $('fSave').onclick = () => {
+        const bb2 = C.bboxOf(b.cells);
+        const item = { id: 'u-' + uid(), cat: '我的', name: b.name, w: (bb2.x1 - bb2.x0) * g, h: (bb2.y1 - bb2.y0) * g, color: b.color, note: '' };
+        library.push(item); saveLib(); renderLib(); toast('已存成卡片，团队可以共享');
+      };
+    }
     floatEl.style.left = sx + 'px'; floatEl.style.top = sy + 'px';
-    floatEl.innerHTML =
-      `<button class="btn sm" id="fColor">换色</button><button class="btn sm" id="fProps">属性</button><button class="btn sm" id="fRot">旋转</button>` +
-      `<button class="btn sm" id="fGroup">成组</button><button class="btn sm" id="fName">改名</button><button class="btn sm" id="fSave">存成卡片</button>` +
-      `<button class="btn sm" id="fDel" style="color:#ff3b30">删除</button>`;
     floatEl.classList.add('show');
-    $('fColor').onclick = e => showPalette(e.clientX, e.clientY, c => { snap(); b.color = c; refresh(); });
-    $('fProps').onclick = () => openRoomPanel(b.id);
-    $('fRot').onclick = rotateSelected;
-    $('fGroup').onclick = () => startGroupPick(b);
-    $('fName').onclick = e => startRename(b, e.clientX, e.clientY);
-    $('fDel').onclick = () => { snap(); model.blocks = model.blocks.filter(x => x.id !== b.id); ui.selected = null; refresh(); };
-    $('fSave').onclick = () => {
-      const bb2 = C.bboxOf(b.cells);
-      const item = { id: 'u-' + uid(), cat: '我的', name: b.name, w: (bb2.x1 - bb2.x0) * g, h: (bb2.y1 - bb2.y0) * g, color: b.color, note: '' };
-      library.push(item); saveLib(); renderLib(); toast('已存成卡片，团队可以共享');
-    };
   }
-  function hideFloat() { floatEl.classList.remove('show'); palEl.classList.remove('show'); namebox.classList.remove('show'); }
+  function hideFloat() { floatEl.classList.remove('show'); floatMenuKey=''; palEl.classList.remove('show'); namebox.classList.remove('show'); }
 
   function groupMembers(group){
     return (group?.ids||[]).map(id=>model.blocks.find(b=>b.id===id)).filter(Boolean);
@@ -5741,7 +5756,7 @@ grant select on public.fp_projects to anon;`;
     if(dx===groupDrag.dx&&dy===groupDrag.dy&&ui.groupGhost)return;
     groupDrag.dx=dx;groupDrag.dy=dy;
     ui.groupGhost={moves:groupDrag.members.map(b=>({block:b,cells:b.cells.map(([cx,cy])=>[cx+dx,cy+dy])})),dx,dy};
-    render();
+    renderSoon();
   }
   function finishGroupDrag(){
     if(!groupDrag)return;
@@ -5826,7 +5841,7 @@ grant select on public.fp_projects to anon;`;
     roomDraw.x0=Math.min(roomDraw.sx,cx);roomDraw.y0=Math.min(roomDraw.sy,cy);
     roomDraw.x1=Math.max(roomDraw.sx,cx);roomDraw.y1=Math.max(roomDraw.sy,cy);
     roomDraw.moved=roomDraw.x0!==roomDraw.x1||roomDraw.y0!==roomDraw.y1;
-    render();
+    renderSoon();
   }
   function finishRoomDraw(e){
     if(!roomDraw||roomDraw.pointerId!==e.pointerId)return;
@@ -5873,7 +5888,7 @@ grant select on public.fp_projects to anon;`;
       snap();r.moved=true;
     }
     b.cells=C.rectCells(x0,y0,x1-x0,y1-y0);
-    render();
+    renderSoon();
   }
   function finishFreeResize(e){
     if(!roomResize||roomResize.pointerId!==e.pointerId)return;
