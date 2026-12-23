@@ -540,17 +540,22 @@ const Core = (() => {
     return occ;
   }
 
-  function canPlace(cells, model, ignoreId) {
+  function canPlace(cells, model, ignoreId, allowColumns = false) {
     const bset = cellSet(model.boundary), hasB = model.boundary.length > 0;
     const occ = occupancy(model, ignoreId);
     const obs = new Set();
-    for (const [x, y] of (model.obstacles || [])) obs.add(key(x, y));
+    const columns = allowColumns ? new Set((model.columnKeys && model.columnKeys.length) ? model.columnKeys : inferColumnKeys(model)) : null;
+    for (const [x, y] of (model.obstacles || [])) {
+      const k = key(x, y);
+      if (columns && columns.has(k)) continue;
+      obs.add(k);
+    }
     const openCells = new Map();
     for (const o of model.openings)
       for (const [x, y] of insideCellsOfEdge(o.edge, bset)) openCells.set(key(x, y), o.kind);
     for (const [x, y] of cells) {
       if (hasB && !bset.has(key(x, y))) return { ok: false, reason: '超出场地范围了' };
-      if (obs.has(key(x, y))) return { ok: false, reason: '这里有柱子 / 障碍物' };
+      if (obs.has(key(x, y))) return { ok: false, reason: allowColumns ? '这里有障碍物' : '这里有柱子 / 障碍物' };
       if (occ.has(key(x, y))) return { ok: false, reason: '和别的房间撞上了' };
       const ok = openCells.get(key(x, y));
       if (ok) return { ok: false, reason: '挡住了' + ok };
@@ -625,13 +630,14 @@ const Core = (() => {
     const groups = columns.size ? columnGroups(columns) : [];
     for (const [x, y] of (model.obstacles || [])) obs.add(key(x, y));
     for (const b of model.blocks) {
-      const coversColumns = !!b.rule?.columns;
+      // 自由房间默认可以覆盖柱子；产品房沿用房间规则；由产品房间转成的普通房间保留原设置。
+      const coversColumns = b.rule ? !!b.rule.columns : b.columns !== false;
       const plain = b.cells.filter(([x, y]) => {
-        const k = key(x, y), isColumn = columns.has(k);
-        return obs.has(k) && (coversColumns ? !isColumn : !b.rule ? true : !isColumn);
+        const k = key(x, y);
+        return obs.has(k) && !columns.has(k);
       });
       let insideColumns = [];
-      if (b.rule && !coversColumns) {
+      if (!coversColumns) {
         const bb = bboxOf(b.cells), members = new Set(b.cells.map(c => key(c[0], c[1])));
         for (const group of groups) {
           const gb = bboxOf(group);
@@ -644,7 +650,7 @@ const Core = (() => {
       }
       const hit = plain.concat(insideColumns);
       if (hit.length) {
-        const onlyInteriorColumns = b.rule && !coversColumns && insideColumns.length && !plain.length;
+        const onlyInteriorColumns = !coversColumns && insideColumns.length && !plain.length;
         issues.push({ type: 'obstacle', cells: hit, blockId: b.id, message: onlyInteriorColumns ? '「' + b.name + '」内部有柱子' : '「' + b.name + '」与障碍物重叠' });
       }
     }
@@ -1956,6 +1962,16 @@ if (typeof window !== 'undefined') window.Core = Core;
       s+=`<rect data-site-label-bg="1" x="${textX-padX}" y="${textY-font*1.02-padY}" width="${bgW}" height="${bgH}" rx="${Math.max(3*u,font*.18)}" fill="#ffffff" fill-opacity="1"/>`;
       s+=`<text data-site="1" x="${textX}" y="${textY}" font-size="${font}" font-weight="700" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif" fill="#163c37" stroke="white" stroke-width="${3*u}" paint-order="stroke">${esc(label)}</text>`;
     }
+    // 导出的图片 / 矢量图里也保留入口和出口标识。
+    if(opts.noSel){
+      const shapes=placed(),offsets=doorMarkerOffsets(shapes);
+      for(const sh of shapes)for(const key of ['entry','exit'])s+=doorLabels(sh,key,BASE,1/za,false,offsets.get(sh.r.id+'|'+key)||null);
+      for(const b of model.blocks){
+        if(b.rule)continue;
+        const fs=freeShape(b);
+        for(const key of ['entry','exit'])s+=doorLabels(fs,key,BASE,1/za,false,null);
+      }
+    }
     return s;
   }
 
@@ -2864,7 +2880,7 @@ grant select on public.fp_projects to anon;`;
       const [x,y,side]=markPoint(s,m);
       const X=x*coordScale+(offset?offset[0]*pxUnit:0),Y=y*coordScale+(offset?offset[1]*pxUnit:0);
       const w=48*pxUnit,h=20*pxUnit,fs=11.5*pxUnit;
-      const attrs=interactive?` class="door-mark" data-door-block="${esc(s.r.id)}" data-door-key="${key}" data-door-index="${i}" pointer-events="all" style="cursor:${side%2?'ns-resize':'ew-resize'}"`:' pointer-events="none"';
+      const attrs=` class="door-mark${interactive?'':' static'}" data-door-block="${esc(s.r.id)}" data-door-key="${key}" data-door-index="${i}" pointer-events="${interactive?'all':'none'}"${interactive?` style="cursor:${side%2?'ns-resize':'ew-resize'}"`:''}`;
       const textX=key==='entry'?X+4.5*pxUnit:X-4.5*pxUnit,arrowX=key==='entry'?X-13*pxUnit:X+13*pxUnit;
       return `<g${attrs}><title>${key==='entry'?'入口：箭头指向房间内':'出口：箭头指向房间外'}</title><rect x="${X-w/2}" y="${Y-h/2}" width="${w}" height="${h}" rx="${h/2}" fill="#ffffff" stroke="${color}" stroke-width="${1.3*pxUnit}"/><text x="${textX}" y="${Y}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${key==='entry'?'入口':'出口'}</text>${doorArrowPath(arrowX,Y,doorArrowAngle(key,side),color,pxUnit)}</g>`;
     }).join('');
@@ -2964,16 +2980,26 @@ grant select on public.fp_projects to anon;`;
   }
   function startResize(e,handle){
     const [dx,dy]=handle.split(',').map(Number);
-    held.resize={dx,dy,id:e.pointerId,x:e.clientX,y:e.clientY,start:{...held.s},valid:held.preview};
+    held.resize={dx,dy,id:e.pointerId,x:e.clientX,y:e.clientY,start:{...held.s},valid:held.preview,targets:roomSnapTargets(held.s.r.id)};
     if(e.isTrusted)svg.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
+  function snapEdgeToTargets(raw,targets,tol){
+    let best=null,bestD=tol+1e-9;
+    for(const t of targets||[]){const d=Math.abs(raw-t);if(d<=tol&&d<bestD){bestD=d;best=t;}}
+    return best!==null?best:Math.round(raw);
+  }
   function updateResize(e){
-    const {dx,dy,x,y,start}=held.resize;
+    const {dx,dy,x,y,start,targets}=held.resize;
     const {minW,maxW,minH,maxH}=roomLimits(start);
-    const clamp=(n,min,max)=>Math.min(max,Math.max(min,Math.round(n)));
-    const w=clamp(start.w+dx*(e.clientX-x)/(BASE*view.z),minW,maxW);
-    const h=clamp(start.h+dy*(e.clientY-y)/(BASE*view.z),minH,maxH);
+    const sx=(e.clientX-x)/(BASE*view.z),sy=(e.clientY-y)/(BASE*view.z);
+    const tol=Math.max(3,28/(BASE*Math.max(view.z,.0001)));
+    const tx=targets?.xs||[],ty=targets?.ys||[];
+    let w=start.w,h=start.h;
+    if(dx<0)w=Math.min(maxW,Math.max(minW,start.x+start.w-snapEdgeToTargets(start.x+sx,tx,tol)));
+    else if(dx>0)w=Math.min(maxW,Math.max(minW,snapEdgeToTargets(start.x+start.w+sx,tx,tol)-start.x));
+    if(dy<0)h=Math.min(maxH,Math.max(minH,start.y+start.h-snapEdgeToTargets(start.y+sy,ty,tol)));
+    else if(dy>0)h=Math.min(maxH,Math.max(minH,snapEdgeToTargets(start.y+start.h+sy,ty,tol)-start.y));
     const r={...start.r,minW:start.r.minW??start.r.w,minH:start.r.minH??start.r.h,
       w:(start.turn%2?h:w)*BASE,h:(start.turn%2?w:h)*BASE};
     const next=shape(r,start.turn,start.x+(dx<0?start.w-w:0),start.y+(dy<0?start.h-h:0),start.mirrored);
@@ -3001,7 +3027,7 @@ grant select on public.fp_projects to anon;`;
   }
   function blankRoom(i) {
     return {id:uid(), name:'房间 '+(i+1),w:3000,h:3000,color:['#9fd5d1','#aec7f0','#efb3a4','#c6b7e7'][i%4],
-      entry:3,exit:1,publicExit:true,columns:false,rotate:true,mirror:false};
+      entry:3,exit:1,publicExit:true,columns:true,rotate:true,mirror:false};
   }
   const portNames={entry:'入口',exit:'出口'};
   // A single edge represents both selections. Older products stored the incoming room only.
@@ -3329,7 +3355,7 @@ grant select on public.fp_projects to anon;`;
       model.products=planProducts().filter(p=>p.id!==item.id);
       if(model.activeProductId===item.id)model.activeProductId=model.products[0]?.id||null;
       const removed=new Set(item.rooms.map(r=>r.id));
-      for(const b of model.blocks)if(b.rule&&removed.has(b.id)){delete b.rule;delete b.turn;delete b.mirrored;}
+      for(const b of model.blocks)if(b.rule&&removed.has(b.id)){b.columns=!!b.rule.columns;delete b.rule;delete b.turn;delete b.mirrored;}
       refresh();
     }else renderLib();
     toast('已删除产品「'+item.name+'」');
@@ -3436,7 +3462,7 @@ grant select on public.fp_projects to anon;`;
       const oldIds=new Set(old.rooms.map(r=>r.id)),newIds=new Set(updated.rooms.map(r=>r.id));
       // 保留已安装房间的几何尺寸；连接和规则立即更新。已从产品移除的房间保留为普通房间。
       for(const b of model.blocks)if(b.rule&&oldIds.has(b.id)){
-        if(!newIds.has(b.id)){delete b.rule;delete b.turn;delete b.mirrored;continue;}
+        if(!newIds.has(b.id)){b.columns=!!b.rule.columns;delete b.rule;delete b.turn;delete b.mirrored;continue;}
         const r=updated.rooms.find(x=>x.id===b.id);
         b.name=r.name;b.color=r.color;
         b.rule={...b.rule,...r,w:b.rule.w,h:b.rule.h};
@@ -3969,23 +3995,24 @@ grant select on public.fp_projects to anon;`;
     return `<g pointer-events="none"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#2f6bff" fill-opacity=".16" stroke="#2f6bff" stroke-width="${2.2*u}" stroke-dasharray="${7*u} ${4*u}"/>${measureLabel(x+w/2,y-12*u,`${w} × ${h} mm`,view.z)}</g>`;
   }
   function productOverlay(){
-    if(ui.step!==4)return '';
+    const editing=ui.step===4;
     let html='';
     const all=placed(held?.s.r.id),offsets=doorMarkerOffsets(all);
     for(const s of all){
       for(const key of ['entry','exit']){
-        html+=rangeLines(s,key,BASE,5/view.z);
-        html+=doorLabels(s,key,BASE,1/view.z,true,offsets.get(s.r.id+'|'+key)||null);
+        if(editing)html+=rangeLines(s,key,BASE,5/view.z);
+        html+=doorLabels(s,key,BASE,1/view.z,editing,offsets.get(s.r.id+'|'+key)||null);
       }
     }
     // 自由创建的房间：入口/出口标注、选中缩放手柄、标注取点高亮。
     for(const b of model.blocks){
       if(b.rule)continue;
       const s=freeShape(b);
-      if(ui.addDoorMark?.id===b.id)html+=freeDoorGuide(s,ui.addDoorMark.key,view.z);
-      for(const key of ['entry','exit'])html+=doorLabels(s,key,BASE,1/view.z,true,null);
-      if(ui.selected===b.id&&!held&&!ui.drawRoom&&!ui.addDoorMark&&!drag&&!stroke&&!roomResize&&!groupOfRoom(b.id))html+=freeResizeHandles(b);
+      if(editing&&ui.addDoorMark?.id===b.id)html+=freeDoorGuide(s,ui.addDoorMark.key,view.z);
+      for(const key of ['entry','exit'])html+=doorLabels(s,key,BASE,1/view.z,editing,null);
+      if(editing&&ui.selected===b.id&&!held&&!ui.drawRoom&&!ui.addDoorMark&&!drag&&!stroke&&!roomResize&&!groupOfRoom(b.id))html+=freeResizeHandles(b);
     }
+    if(!editing)return html;
     html+=roomDrawMarkup();
     if(roomResize?.moved){
       const rb=model.blocks.find(x=>x.id===roomResize.id);
@@ -4993,10 +5020,11 @@ grant select on public.fp_projects to anon;`;
       }
       const door=model.openings.find(o=>o.id===e.target.closest('[data-opening]')?.dataset.opening||edgeDistance(o.edge,wx/BASE,wy/BASE)*BASE*view.z<6);
       const b=blockAt(cx,cy);
+      const roomCoversColumns=!!b&&(b.rule?!!b.rule.columns:b.columns!==false);
       if(door){
         jump(3);beginEntranceReview();ui.openingIndex=door.id;renderBar();render();return;
       }
-      if(model.obstacles.some(([x,y])=>x===cx&&y===cy)){
+      if(model.obstacles.some(([x,y])=>x===cx&&y===cy)&&!roomCoversColumns){
         jump(3);ui.directEdit=true;editObstacles();ui.obstacleIndex=ui.obstacleDraft.findIndex(o=>o.cells.some(([x,y])=>x===cx&&y===cy));renderBar();render();return;
       }
       if(b){
@@ -5359,7 +5387,7 @@ grant select on public.fp_projects to anon;`;
     const bb = C.bboxOf(b.cells);
     const nx = cx - d.offx, ny = cy - d.offy;
     const cells = b.cells.map(([x, y]) => [x - bb.x0 + nx, y - bb.y0 + ny]);
-    const chk = C.canPlace(cells, model, b.id);
+    const chk = C.canPlace(cells, model, b.id, !b.rule && b.columns !== false);
     ui.ghost = { cells, ok: chk.ok, reason: chk.reason };
     render();
   }
@@ -5575,7 +5603,7 @@ grant select on public.fp_projects to anon;`;
     if(groupOfRoom(b.id))return toast('成组房间请先解组后再旋转');
     if(b.rule)return b.rule.rotate?pickup(b.rule,(b.turn+1)%4,undefined,true):toast('该房间禁止旋转');
     const cells = C.rotateCells(b.cells);
-    const chk = C.canPlace(cells, model, b.id);
+    const chk = C.canPlace(cells, model, b.id, !b.rule && b.columns !== false);
     if (!chk.ok) return toast(chk.reason);
     snap();
     if(b.doors){
@@ -5653,7 +5681,7 @@ grant select on public.fp_projects to anon;`;
     if(!d.moved){ui.drawRoom=true;render();toast('按住鼠标拖动框选房间范围');return;}
     if(w*h>1000000){ui.drawRoom=false;renderBar();render();toast('框选范围过大，请分块创建或缩小范围');return;}
     snap();
-    const b={id:uid(),name:nextFreeRoomName(),color:freeRoomColor(),cells:C.rectCells(d.x0,d.y0,w,h)};
+    const b={id:uid(),name:nextFreeRoomName(),color:freeRoomColor(),columns:true,cells:C.rectCells(d.x0,d.y0,w,h)};
     model.blocks.push(b);
     ui.selected=b.id;ui.drawRoom=false;
     refresh();
@@ -5669,7 +5697,7 @@ grant select on public.fp_projects to anon;`;
     const parts=String(handle.getAttribute('data-free-resize')||'').split(',');if(parts.length!==2)return false;
     const [dx,dy]=parts.map(Number);if(![dx,dy].every(n=>n===-1||n===0||n===1))return false;
     const bb=cellsBox(b.cells);
-    roomResize={id:b.id,dx,dy,pointerId:e.pointerId,sx:e.clientX,sy:e.clientY,x0:bb.x0,y0:bb.y0,x1:bb.x1,y1:bb.y1,startCells:b.cells.map(c=>[c[0],c[1]]),moved:false};
+    roomResize={id:b.id,dx,dy,pointerId:e.pointerId,sx:e.clientX,sy:e.clientY,x0:bb.x0,y0:bb.y0,x1:bb.x1,y1:bb.y1,startCells:b.cells.map(c=>[c[0],c[1]]),moved:false,targets:roomSnapTargets(b.id)};
     ui.drawRoom=false;roomDraw=null;ui.roomGhost=null;ui.addDoorMark=null;
     hideFloat();
     if(e.isTrusted)svg.setPointerCapture(e.pointerId);
@@ -5678,12 +5706,17 @@ grant select on public.fp_projects to anon;`;
   function updateFreeResize(e){
     if(!roomResize||roomResize.pointerId!==e.pointerId)return;
     const r=roomResize,b=model.blocks.find(x=>x.id===r.id);if(!b)return;
-    const dcx=Math.round((e.clientX-r.sx)/(BASE*view.z)),dcy=Math.round((e.clientY-r.sy)/(BASE*view.z));
-    if(!r.moved&&dcx===0&&dcy===0)return;
+    const rawDx=(e.clientX-r.sx)/(BASE*view.z),rawDy=(e.clientY-r.sy)/(BASE*view.z);
+    const tol=Math.max(3,28/(BASE*Math.max(view.z,.0001)));
+    const tx=r.targets?.xs||[],ty=r.targets?.ys||[];
+    const snapEdge=(raw,vals,min,max)=>Math.min(max,Math.max(min,snapEdgeToTargets(raw,vals,tol)));
     let x0=r.x0,y0=r.y0,x1=r.x1,y1=r.y1;
-    if(r.dx<0)x0=Math.min(r.x0+dcx,r.x1-1);else if(r.dx>0)x1=Math.max(r.x1+dcx,r.x0+1);
-    if(r.dy<0)y0=Math.min(r.y0+dcy,r.y1-1);else if(r.dy>0)y1=Math.max(r.y1+dcy,r.y0+1);
-    if(!r.moved){snap();r.moved=true;}
+    if(r.dx<0)x0=snapEdge(r.x0+rawDx,tx,-1e9,r.x1-1);else if(r.dx>0)x1=snapEdge(r.x1+rawDx,tx,r.x0+1,1e9);
+    if(r.dy<0)y0=snapEdge(r.y0+rawDy,ty,-1e9,r.y1-1);else if(r.dy>0)y1=snapEdge(r.y1+rawDy,ty,r.y0+1,1e9);
+    if(!r.moved){
+      if(x0===r.x0&&y0===r.y0&&x1===r.x1&&y1===r.y1)return;
+      snap();r.moved=true;
+    }
     b.cells=C.rectCells(x0,y0,x1-x0,y1-y0);
     render();
   }
