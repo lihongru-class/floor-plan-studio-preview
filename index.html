@@ -840,11 +840,11 @@ const Core = (() => {
     return Math.abs(a / 2);
   }
 
-  // 正交吸附：从上一个点出发，只走水平或竖直（取位移大的那个方向），并吸到网格
+  // 正交：从上一个点出发只走水平或竖直（取位移大的那个方向）；只保持方向，不吸附网格。
   function orthoPoint(prev, cur, g) {
     const dx = cur[0] - prev[0], dy = cur[1] - prev[1];
-    if (Math.abs(dx) >= Math.abs(dy)) return [Math.round(cur[0] / g) * g, prev[1]];
-    return [prev[0], Math.round(cur[1] / g) * g];
+    if (Math.abs(dx) >= Math.abs(dy)) return [cur[0], prev[1]];
+    return [prev[0], cur[1]];
   }
 
   function snapPoint(cur, g) { return [Math.round(cur[0] / g) * g, Math.round(cur[1] / g) * g]; }
@@ -1408,7 +1408,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
     3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
     4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；产品清单右边一列可直接点某间房单独摆放。也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。摆放后点击入口 / 出口标签，可按房间属性中添加已配置连接的房间（公共区除外）。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
-    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。多个方案时可在「导出方案」勾选单个或同时勾选多个，多选会合并成一张带方案标题的总图。空白处右键可量尺寸、量面积、创建房间或文字标注。'
+    5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。打印框画好后可拖动框内移动，拖四角或四边的小方块手柄可等比例拉伸；框外的场地范围会显示浅灰遮罩。多个方案时可在「导出方案」勾选单个或同时勾选多个，多选会合并成一张带方案标题的总图。空白处右键可量尺寸、量面积、创建房间或文字标注。'
   };
   // 操作说明可折叠，并把选择记在本机：下次打开或切换步骤都保持同样的折叠状态。
   const HINT_FOLD_KEY='pab.hint.folded.v1';
@@ -1504,7 +1504,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     doorMarksCache = new Map(); roomOccupiedCache = null; boundarySnapCache = null; renderMemo = null; cachedPublicArea = null;
   }
   function resetSchemeTransient() {
-    held = null; roomDrag = null; groupDrag = null; roomDraw = null; roomResize = null; publicLabelDrag = null; printFrameDrag = null; drag = null; stroke = null; panning = null;
+    held = null; roomDrag = null; groupDrag = null; roomDraw = null; roomResize = null; publicLabelDrag = null; printFrameDrag = null; printFrameEdit = null; drag = null; stroke = null; panning = null;
     ui.groupPick = null; ui.selected = null; ui.selectedText = null; lastFreeClick = null; lastTextClick = null; textDrag = null;
     ui.doorDrag = null; ui.addDoorMark = null; ui.measure = null; ui.drawRoom = false; ui.roomGhost = null; ui.groupGhost = null;
     ui.textPlace = false; ui.printDraw = false; ui.printGhost = null;
@@ -1587,7 +1587,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     pen: { pts: [], hover: null }, penOrtho: true, step3Mode: 'pen',
     columnSize: 600, lassoOn: false, lassoBusy: false, pillarLasso: null,
     doorDrag: null, addDoorMark: null, measure: null, groupPick: null, groupGhost: null, drawRoom: false, roomGhost: null, textPlace: false, selectedText: null, printRatio: '3:2', printOrient: 'landscape', printDraw: false, printGhost: null, exportSchemeIds: [] };
-  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null, renderRaf = 0, floatMenuKey = '';
+  let history = [], imgCache = null, stroke = null, drag = null, lastCell = null, panning = null, suppressContextMenu = false, groupDrag = null, roomDraw = null, roomResize = null, lastFreeClick = null, lastTextClick = null, textEntry = null, textDrag = null, publicLabelDrag = null, printFrameDrag = null, printFrameEdit = null, renderRaf = 0, floatMenuKey = '';
   let imgDisplaySource = null, imgDisplayUrl = null;
   let cachedPublicArea = null;
   // 一次 render 内共享的房间形状、出口标注与占格缓存，避免每帧重复扫描整张方案。
@@ -1958,7 +1958,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (!history.length) return toast('没有可以撤销的了');
     const s = JSON.parse(history.pop());
     model.grid = s.grid; model.corner = s.corner; model.boundary = s.boundary; model.blocks = s.blocks; model.openings = s.openings;
-    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;model.printFrame=s.printFrame||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
+    model.obstacles = s.obstacles || []; model.products=s.products||[];model.activeProductId=s.activeProductId||null;model.groups=s.groups||[];model.columnKeys=s.columnKeys;model.texts=s.texts||[];model.publicLabel=s.publicLabel||null;model.printFrame=s.printFrame||null;held=null;roomDrag=null;ui.selectedText=null;textDrag=null;publicLabelDrag=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;printFrameEdit=null;
     if(Array.isArray(s.schemes)&&s.schemes.length){model.schemes=s.schemes;model.activeSchemeId=s.activeSchemeId&&s.schemes.some(x=>x.id===s.activeSchemeId)?s.activeSchemeId:s.schemes[0].id;}
     else ensureModelSchemes(model);
     model.siteName=typeof s.siteName==='string'?s.siteName:model.name||'';
@@ -2292,10 +2292,10 @@ if (typeof window !== 'undefined') window.Core = Core;
       const hover = ui.pen.hover;
       let hovPt = null;
       if (hover) {
-        if (!pts.length) hovPt = C.snapPoint([hover.x, hover.y], gc);
+        if (!pts.length) hovPt = [hover.x, hover.y];
         else {
           const last = pts[pts.length - 1];
-          hovPt = (ui.penOrtho || shiftDown) ? C.orthoPoint(last, [hover.x, hover.y], gc) : C.snapPoint([hover.x, hover.y], gc);
+          hovPt = (ui.penOrtho || shiftDown) ? C.orthoPoint(last, [hover.x, hover.y], gc) : [hover.x, hover.y];
         }
       }
       const all = hovPt ? pts.concat([hovPt]) : pts;
@@ -2437,7 +2437,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
     $('structureGuide').close();
     discardObstacleDraft();
-    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;publicLabelDrag=null;printFrameDrag=null;ui.printDraw=false;ui.printGhost=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
+    held=null;roomDrag=null;groupDrag=null;roomDraw=null;roomResize=null;publicLabelDrag=null;printFrameDrag=null;printFrameEdit=null;ui.printDraw=false;ui.printGhost=null;ui.groupGhost=null;ui.roomGhost=null;ui.drawRoom=false;ui.groupPick=null;ui.selected=null;ui.doorDrag=null;ui.addDoorMark=null;ui.measure=null;measureMenu.hidden=true;
     ui.textPlace=false;ui.selectedText=null;lastTextClick=null;textDrag=null;cancelTextEntry();
     if(roomEditor.open)roomEditor.close();
     document.body.dataset.phase=n;
@@ -2519,11 +2519,13 @@ if (typeof window !== 'undefined') window.Core = Core;
       hint.innerHTML=brushing()?brushHint:HINTS[3];
       const drawing = ui.pen && ui.pen.pts.length;
       const obsMode = ui.step3Mode === 'obstacle';
+      const columnMode = obsMode && !!ui.addColumn;
       const entranceMode = ui.step3Mode==='entrance';
       h += `<span class="grp"><span class="seg">
         <button data-s3="brush" class="${brushing()?'on':''}" ${model.img?'':'disabled'}>粗笔圈选</button>
         <button data-s3="pen" class="${ui.step3Mode==='pen'?'on':''}">钢笔画场地</button>
-        <button data-s3="obstacle" class="${obsMode?'on':''}" ${model.boundary.length?'':'disabled'}>校对障碍物</button>
+        <button data-s3="obstacle" class="${obsMode&&!ui.addColumn?'on':''}" ${model.boundary.length?'':'disabled'}>校对障碍物</button>
+        <button data-s3="column" class="${columnMode?'on':''}" ${model.boundary.length?'':'disabled'} title="标柱子：点一下放一根当前尺寸的方柱"><span aria-hidden="true">▣</span> 标柱子</button>
         <button data-s3="entrance" class="${entranceMode?'on':''}" ${model.boundary.length?'':'disabled'}>出入口</button>
       </span></span>`;
       if (brushing()) {
@@ -2535,15 +2537,15 @@ if (typeof window !== 'undefined') window.Core = Core;
       if (obsMode) {
         const selected = ui.obstacleDraft?.[ui.obstacleIndex];
         const bounds = selected && cellsBox(selected.cells);
-        const busy = ui.lassoBusy;
-        hint.textContent = ui.lassoOn
-          ? '在底图上画一个圈，圈住需要识别的柱子，松开后自动识别并加入校对。可连续圈多次；按 Esc 或再点「画圈识柱」退出。'
-          : ui.addColumn
-            ? `手动补柱（${ui.columnSize} 方柱）：在图上点一下柱心自动放置。`
-            : '点选已有框可拖动、改大小或删除；点「手动补柱」手动添加，或点「画圈识柱」圈选底图上的柱子。';
-        h += `<span class="grp"><label for="columnSize">柱尺寸</label><select id="columnSize" title="手动补柱使用的方柱尺寸"><option value="400" ${ui.columnSize===400?'selected':''}>400 方柱</option><option value="600" ${ui.columnSize===600?'selected':''}>600 方柱</option></select>
-          <button class="btn ${ui.addColumn?'on':''}" id="addColumn" ${busy?'disabled':''}>手动补柱</button>
-          <button class="btn ${ui.lassoOn?'on':''}" id="pillarLasso" ${!model.img||busy?'disabled':''}>${busy?'识别中…':'画圈识柱'}</button>
+        const busy = ui.lassoBusy || ui.scanning;
+        hint.textContent = columnMode
+          ? `标柱子（${ui.columnSize} × ${ui.columnSize} mm）：在底图上点一下就是放一根当前尺寸的方柱，可连续点放；按 Esc 或选择其他工具退出。`
+          : ui.lassoOn
+            ? '在底图上画一个圈，圈住需要识别的柱子，松开后自动识别并加入校对。可连续圈多次；按 Esc 或再点「画圈标注」退出。'
+            : '点选已有框可拖动、改大小或删除；点「画圈标注」圈选柱子、点「自动识别」扫描整张底图，或点顶部「▣ 标柱子」逐根点放。';
+        h += `<span class="grp"><label for="columnSize">柱尺寸</label><select id="columnSize" title="标柱子使用的方柱尺寸"><option value="400" ${ui.columnSize===400?'selected':''}>400 方柱</option><option value="600" ${ui.columnSize===600?'selected':''}>600 方柱</option></select>
+          <button class="btn ${ui.lassoOn?'on':''}" id="pillarLasso" ${!model.img||busy?'disabled':''}>${ui.lassoBusy?'识别中…':'画圈标注'}</button>
+          <button class="btn ${ui.scanning?'on':''}" id="scanObstacles" ${!model.img||busy?'disabled':''}>${ui.scanning?'识别中…':'自动识别'}</button>
           <button class="btn" id="removeStructure" ${selected?'':'disabled'}>删除选中</button></span>
           <span class="grp"><button class="btn ghost" id="cancelStructure">放弃本次修改</button>
           <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，去摆房间'}</button></span>
@@ -2631,6 +2633,12 @@ if (typeof window !== 'undefined') window.Core = Core;
     if($('columnSize'))$('columnSize').onchange=e=>{ui.columnSize=+e.target.value;renderBar();};
     on('addColumn',()=>{ ui.addColumn=!ui.addColumn; if(ui.addColumn)ui.lassoOn=false; ui.pillarLasso=null; ui.obstacleIndex=-1; renderBar(); render(); });
     on('pillarLasso',()=>{ ui.lassoOn=!ui.lassoOn; if(ui.lassoOn){ui.addColumn=false;ui.obstacleIndex=-1;} ui.pillarLasso=null; renderBar(); render(); });
+    on('scanObstacles',async()=>{
+      if(!model.img||ui.scanning||ui.lassoBusy)return;
+      if(!ui.obstacleDraft)editObstacles();
+      ui.addColumn=false;ui.lassoOn=false;ui.pillarLasso=null;ui.obstacleIndex=-1;renderBar();
+      await scanObstacles();
+    });
     on('removeStructure',removeDraftObstacle);
     on('cancelStructure',cancelObstacleReview);
     on('acceptStructure',confirmObstacles);
@@ -2688,12 +2696,28 @@ if (typeof window !== 'undefined') window.Core = Core;
     bar.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { ui.tool = b.dataset.tool; renderBar(); });
     bar.querySelectorAll('[data-s3]').forEach(b => b.onclick = () => {
       if(wand.strokes.length) return toast('请先确认场地或按 Esc 放弃预览');
-      if (b.dataset.s3===ui.step3Mode) return;
+      const target=b.dataset.s3;
+      if(target==='column'){
+        if(!model.boundary.length)return;
+        if(ui.entranceDraft) return toast('请先确认出入口，或放弃本次修改');
+        if(ui.step3Mode!=='obstacle'){
+          if(ui.obstacleDraft) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
+          editObstacles();
+        }
+        ui.addColumn=true;ui.lassoOn=false;ui.pillarLasso=null;ui.obstacleIndex=-1;
+        renderBar();render();
+        toast(`标柱子：点一下放一根 ${ui.columnSize} × ${ui.columnSize} mm 方柱，可连续点放`);
+        return;
+      }
+      if (target===ui.step3Mode && !(target==='obstacle'&&ui.addColumn)) return;
       if (ui.entranceDraft) return toast('请先确认出入口，或放弃本次修改');
-      if (ui.obstacleDraft && b.dataset.s3!==ui.step3Mode) return toast('请先确认障碍物，或按 Esc 放弃本次修改');
-      if (b.dataset.s3==='obstacle') return editObstacles();
-      if (b.dataset.s3==='entrance') return beginEntranceReview(true);
-      ui.step3Mode = b.dataset.s3; ui.pen = { pts: [], hover: null }; renderBar(); render();
+      if (ui.obstacleDraft && target!=='obstacle') return toast('请先确认障碍物，或按 Esc 放弃本次修改');
+      if (target==='obstacle') {
+        if(ui.step3Mode==='obstacle'){ui.addColumn=false;ui.lassoOn=false;ui.pillarLasso=null;ui.obstacleIndex=-1;renderBar();render();return;}
+        return editObstacles();
+      }
+      if (target==='entrance') return beginEntranceReview(true);
+      ui.step3Mode = target; ui.addColumn=false; ui.pen = { pts: [], hover: null }; renderBar(); render();
     });
     // 底图大小：滑块拖动时不重画工具条，否则滑块会被重建
     on('bSmaller', () => { markManualScale(); snap(); scaleImageTo(model.img.s / 1.01); renderBar(); render(); });
@@ -4477,10 +4501,18 @@ grant select on public.fp_projects to anon;`;
   }
   function printFrameMarkup(){
     if(ui.step!==5)return '';
-    const pf=ui.printGhost||model.printFrame;if(!pf||!(pf.w>0&&pf.h>0))return '';
+    const real=model.printFrame,editing=!!real&&!ui.printGhost&&!ui.printDraw;
+    const pf=ui.printGhost||real;if(!pf||!(pf.w>0&&pf.h>0))return '';
     const u=1/Math.max(view.z,.0001),color='#b45309';
     const x0=pf.x,y0=pf.y,x1=pf.x+pf.w,y1=pf.y+pf.h,tick=13*u;
     let s=`<g data-print-frame="1" pointer-events="none">`;
+    // 打印框确认后：场地内、打印框外的区域用 70% 浅灰遮罩压暗，提示实际出图范围。
+    if(real&&!ui.printGhost&&model.boundary.length){
+      const sd=pathOfCells(model.boundary,0,'square');
+      const rx=real.x,ry=real.y,rr=real.x+real.w,rb=real.y+real.h;
+      s+=`<clipPath id="printFrameMaskClip"><path d="${sd}"/></clipPath><g data-print-mask="1" clip-path="url(#printFrameMaskClip)"><path d="${sd} M${rx} ${ry}H${rr}V${rb}H${rx}Z" fill="#c7ccd1" fill-opacity=".7" fill-rule="evenodd"/></g>`;
+    }
+    if(editing)s+=`<rect data-print-move="1" x="${x0}" y="${y0}" width="${pf.w}" height="${pf.h}" fill="transparent" pointer-events="all" style="cursor:move"/>`;
     s+=`<rect data-print-frame-rect="1" x="${x0}" y="${y0}" width="${pf.w}" height="${pf.h}" fill="${color}" fill-opacity=".035" stroke="${color}" stroke-width="${1.8*u}" stroke-dasharray="${8*u} ${5*u}"/>`;
     const corner=(cx,cy,sx,sy)=>`<path d="M${cx+sx*tick} ${cy}H${cx}V${cy+sy*tick}" fill="none" stroke="${color}" stroke-width="${2.8*u}" stroke-linecap="square"/>`;
     s+=corner(x0,y0,1,1)+corner(x1,y0,-1,1)+corner(x0,y1,1,-1)+corner(x1,y1,-1,-1);
@@ -4489,7 +4521,12 @@ grant select on public.fp_projects to anon;`;
     const fs=11*u,tw=roomTextWidth(label,fs,'600')+14*u,th=21*u;
     const lx=x0,ly=y0-th-5*u;
     s+=`<rect x="${lx}" y="${ly}" width="${tw}" height="${th}" rx="${th/2}" fill="#fffaf5" fill-opacity=".95" stroke="${color}" stroke-width="${1.1*u}"/>`;
-    s+=`<text x="${lx+7*u}" y="${ly+th/2}" dominant-baseline="central" font-size="${fs}" font-weight="600" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(label)}</text></g>`;
+    s+=`<text x="${lx+7*u}" y="${ly+th/2}" dominant-baseline="central" font-size="${fs}" font-weight="600" fill="${color}" font-family="-apple-system,PingFang SC,Microsoft YaHei,sans-serif">${esc(label)}</text>`;
+    if(editing){
+      const hs=4.2*u,handles=[['nw',x0,y0,'nwse-resize'],['n',(x0+x1)/2,y0,'ns-resize'],['ne',x1,y0,'nesw-resize'],['e',x1,(y0+y1)/2,'ew-resize'],['se',x1,y1,'nwse-resize'],['s',(x0+x1)/2,y1,'ns-resize'],['sw',x0,y1,'nesw-resize'],['w',x0,(y0+y1)/2,'ew-resize']];
+      for(const [dir,hx,hy,cur] of handles)s+=`<rect data-print-handle="${dir}" x="${hx-hs}" y="${hy-hs}" width="${hs*2}" height="${hs*2}" rx="${hs*.28}" fill="#fffaf5" stroke="${color}" stroke-width="${1.4*u}" pointer-events="all" style="cursor:${cur}"/>`;
+    }
+    s+='</g>';
     return s;
   }
   function startPrintDraw(){
@@ -4499,16 +4536,16 @@ grant select on public.fp_projects to anon;`;
     ui.measure=null;ui.selected=null;ui.selectedText=null;ui.drawRoom=false;roomDraw=null;groupDrag=null;
     if(held){held=null;roomDrag=null;}
     if(model.printFrame){ui.printRatio=model.printFrame.ratio||ui.printRatio;ui.printOrient=model.printFrame.orient||ui.printOrient;}
-    ui.printDraw=true;ui.printGhost=null;printFrameDrag=null;hideFloat();measureMenu.hidden=true;renderBar();render();
+    ui.printDraw=true;ui.printGhost=null;printFrameDrag=null;printFrameEdit=null;hideFloat();measureMenu.hidden=true;renderBar();render();
     toast('在画布上按住鼠标拖动，框出打印/导出范围');
   }
   function cancelPrintDraw(){
-    ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;renderBar();render();
+    ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;printFrameEdit=null;renderBar();render();
   }
   function clearPrintFrame(){
     if(!model.printFrame)return;
     const pf=model.printFrame;ui.printRatio=pf.ratio||ui.printRatio;ui.printOrient=pf.orient||ui.printOrient;
-    snap();model.printFrame=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;
+    snap();model.printFrame=null;ui.printDraw=false;ui.printGhost=null;printFrameDrag=null;printFrameEdit=null;
     refresh();toast('已清除打印框，导出将使用自动范围');
   }
   function changePrintOption(ratio,orient){
@@ -4552,6 +4589,55 @@ grant select on public.fp_projects to anon;`;
     }else{
       ui.printGhost=null;renderBar();render();toast('按住鼠标拖动框出打印框范围');
     }
+  }
+  const PRINT_FRAME_MIN=100;
+  function startPrintFrameEdit(e){
+    if(ui.step!==5||!model.printFrame||ui.printDraw)return false;
+    const handle=e.target.closest?.('[data-print-handle]'),move=e.target.closest?.('[data-print-move]');
+    if(!handle&&!move)return false;
+    const pf=model.printFrame;
+    printFrameEdit={pointerId:e.pointerId,dir:handle?handle.getAttribute('data-print-handle'):null,sx:e.clientX,sy:e.clientY,orig:{...pf},moved:false};
+    if(e.isTrusted)svg.setPointerCapture(e.pointerId);
+    return true;
+  }
+  function updatePrintFrameEdit(e){
+    const d=printFrameEdit;if(!d||d.pointerId!==e.pointerId)return;
+    const dx=(e.clientX-d.sx)/Math.max(view.z,.0001),dy=(e.clientY-d.sy)/Math.max(view.z,.0001);
+    if(!d.moved&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<=3)return;
+    if(!d.moved){snap();d.moved=true;}
+    const o=d.orig;let x=o.x,y=o.y,w=o.w,h=o.h;
+    if(!d.dir){x=o.x+dx;y=o.y+dy;}
+    else{
+      const hx=d.dir.includes('e')?1:d.dir.includes('w')?-1:0,hy=d.dir.includes('s')?1:d.dir.includes('n')?-1:0,asp=o.w/o.h;
+      if(hx&&hy){
+        const s=Math.max(PRINT_FRAME_MIN/o.w,PRINT_FRAME_MIN/o.h,1+(dx*hx/o.w+dy*hy/o.h)/2);
+        w=o.w*s;h=o.h*s;x=hx>0?o.x:o.x+o.w-w;y=hy>0?o.y:o.y+o.h-h;
+      }else if(hx){
+        w=Math.max(PRINT_FRAME_MIN,o.w+hx*dx);h=w/asp;
+        x=hx>0?o.x:o.x+o.w-w;y=o.y+(o.h-h)/2;
+      }else if(hy){
+        h=Math.max(PRINT_FRAME_MIN,o.h+hy*dy);w=h*asp;
+        x=o.x+(o.w-w)/2;y=hy>0?o.y:o.y+o.h-h;
+      }else return;
+    }
+    if(!(w>0&&h>0))return;
+    model.printFrame={...model.printFrame,x,y,w,h};
+    renderSoon();
+  }
+  function finishPrintFrameEdit(e){
+    if(!printFrameEdit||printFrameEdit.pointerId!==e.pointerId)return;
+    updatePrintFrameEdit(e);
+    const d=printFrameEdit;printFrameEdit=null;
+    if(d.moved){
+      syncActiveScheme();scheduleSave();renderBar();render();
+      const f=model.printFrame;if(f)toast(`打印框已调整：${Math.round(f.w)} × ${Math.round(f.h)} mm`);
+    }else render();
+  }
+  function cancelPrintFrameEdit(){
+    if(!printFrameEdit)return;
+    const d=printFrameEdit;printFrameEdit=null;
+    if(d.moved){model.printFrame={...d.orig};if(history.length)history.pop();}
+    render();
   }
   function productOverlay(){
     const editing=ui.step===4;
@@ -5055,11 +5141,11 @@ grant select on public.fp_projects to anon;`;
     const first = pts[0];
     // 点到起点附近 → 闭合
     if (pts.length >= 3 && first && Math.hypot(wx - first[0], wy - first[1]) < 16 / view.z) { finishPen(); return; }
-    let p;
-    if (!pts.length) p = C.snapPoint([wx, wy], g);
-    else {
+    // 钢笔画场不对齐网格：网格只用于尺寸参考。正交模式也仅保持水平/垂直方向。
+    let p = [wx, wy];
+    if (pts.length) {
       const last = pts[pts.length - 1];
-      p = (ui.penOrtho || e.shiftKey) ? C.orthoPoint(last, [wx, wy], g) : C.snapPoint([wx, wy], g);
+      p = (ui.penOrtho || e.shiftKey) ? C.orthoPoint(last, [wx, wy], g) : [wx, wy];
       if (p[0] === last[0] && p[1] === last[1]) return;   // 原地点击，忽略
     }
     if (pts.some(q => q[0] === p[0] && q[1] === p[1])) return;
@@ -5176,6 +5262,7 @@ grant select on public.fp_projects to anon;`;
   function editObstacles() {
     if (!model.boundary.length) return toast('先确认场地轮廓');
     ui.step3Mode = 'obstacle';
+    ui.addColumn = false;
     ui.lassoOn=false; ui.lassoBusy=false; ui.pillarLasso=null;
     if (!ui.obstacleDraft) {
       const columns=new Set(model.columnKeys||[]);
@@ -5341,8 +5428,8 @@ grant select on public.fp_projects to anon;`;
       toast(`识别到 ${added.length} 根柱子，已自动对齐`);
     } catch(err) {
       console.warn('圈选柱子识别失败',err);
-      ui.scanSummary='圈内柱子识别失败，请手动补柱';
-      toast('圈内柱子识别失败，请手动补柱');
+        ui.scanSummary='圈内柱子识别失败，可切换到顶部「标柱子」逐根点放';
+        toast('圈内柱子识别失败，可切换到顶部「标柱子」逐根点放');
     } finally {
       ui.lassoBusy=false;
       if(ui.step===3&&ui.step3Mode==='obstacle'){renderBar();render();}
@@ -5389,6 +5476,26 @@ grant select on public.fp_projects to anon;`;
     }
   }
 
+  // 标柱子是点放工具：点一下即以当前柱尺寸落一根方柱，不进入拖拽，可连续点放。
+  function placeColumnAt(cx,cy){
+    if(!ui.obstacleDraft||ui.obstacleDrag||ui.scanning)return;
+    const size=Math.max(2,Math.round(ui.columnSize/BASE)),inside=C.cellSet(model.boundary);
+    const offsets=Array.from({length:size},(_,i)=>i).sort((a,b)=>Math.abs(a-(size-1)/2)-Math.abs(b-(size-1)/2));
+    let box=null;
+    for(const dx of offsets){
+      for(const dy of offsets){
+        const x=cx-dx,y=cy-dy;
+        if(C.rectCells(x,y,size,size).every(cell=>inside.has(C.key(...cell)))){box={x0:x,y0:y};break;}
+      }
+      if(box)break;
+    }
+    if(!box)return toast('请点在场地内的柱心附近');
+    ui.obstacleHistory.push(ui.obstacleDraft.slice());
+    ui.obstacleIndex=ui.obstacleDraft.push({cells:C.rectCells(box.x0,box.y0,size,size),kind:'柱子'})-1;
+    const moved=alignDraftColumns();
+    renderBar();render();
+    toast(`已添加 ${ui.columnSize} × ${ui.columnSize} mm 方柱${moved?'并自动对齐':''}`);
+  }
   function beginObstacleEdit(e, x, y, wx, wy) {
     if (!ui.obstacleDraft || ui.obstacleDrag) return;
     const selected = ui.obstacleDraft[ui.obstacleIndex];
@@ -5655,6 +5762,7 @@ grant select on public.fp_projects to anon;`;
       return;
     }
     if(ui.step===5&&ui.printDraw){startPrintFrameDraw(e,wx,wy);return;}
+    if(ui.step===5&&!ui.printDraw&&model.printFrame&&startPrintFrameEdit(e))return;
 
     if(ui.step===4&&!held&&!ui.calib&&!ui.obstacleDraft&&!ui.entranceDraft&&!e.altKey){
       if(ui.drawRoom){startRoomDraw(e,cx,cy);return;}
@@ -5750,6 +5858,7 @@ grant select on public.fp_projects to anon;`;
       }
       if (ui.step3Mode === 'obstacle') {
         if (!model.boundary.length) { toast('先圈出场地，再放柱子'); return; }
+        if (ui.addColumn) { placeColumnAt(cx,cy); return; }
         if (ui.lassoOn) { if(!ui.lassoBusy)beginPillarLasso(e,wx,wy); return; }
         beginObstacleEdit(e,cx,cy,wx,wy);
         return;
@@ -5800,6 +5909,7 @@ grant select on public.fp_projects to anon;`;
     if(roomResize?.pointerId===e.pointerId)return updateFreeResize(e);
     if(roomDraw?.pointerId===e.pointerId)return updateRoomDraw(e);
     if(printFrameDrag?.pointerId===e.pointerId)return updatePrintFrameDrag(e);
+    if(printFrameEdit?.pointerId===e.pointerId)return updatePrintFrameEdit(e);
     if(publicLabelDrag?.pointerId===e.pointerId){
       if(!publicLabelDrag.moved&&Math.hypot(e.clientX-publicLabelDrag.sx,e.clientY-publicLabelDrag.sy)<=4)return;
       if(!publicLabelDrag.moved){publicLabelDrag.moved=true;snap();if(!model.publicLabel)model.publicLabel={x:publicLabelDrag.ox,y:publicLabelDrag.oy};}
@@ -5868,6 +5978,7 @@ grant select on public.fp_projects to anon;`;
     if(roomResize?.pointerId===e.pointerId){finishFreeResize(e);return;}
     if(roomDraw?.pointerId===e.pointerId){finishRoomDraw(e);return;}
     if(printFrameDrag?.pointerId===e.pointerId){finishPrintFrameDrag(e);return;}
+    if(printFrameEdit?.pointerId===e.pointerId){finishPrintFrameEdit(e);return;}
     if(publicLabelDrag?.pointerId===e.pointerId){const pd=publicLabelDrag;publicLabelDrag=null;if(pd.moved)refresh();else render();return;}
     if(textDrag?.pointerId===e.pointerId){const td=textDrag;textDrag=null;if(td.moved)refresh();else render();return;}
     if(groupDrag){finishGroupDrag();return;}
@@ -5955,6 +6066,10 @@ grant select on public.fp_projects to anon;`;
       if(e.key==='Escape'){e.preventDefault();ui.textPlace=false;renderBar();render();}
       return;
     }
+    if(printFrameEdit){
+      if(e.key==='Escape'){e.preventDefault();cancelPrintFrameEdit();}
+      return;
+    }
     if(ui.printDraw){
       if(e.key==='Escape'){e.preventDefault();cancelPrintDraw();}
       return;
@@ -5981,6 +6096,7 @@ grant select on public.fp_projects to anon;`;
     if (ui.step===3 && ui.entranceDraft && (e.key==='Delete' || e.key==='Backspace')) { e.preventDefault(); return deleteOpening(); }
     if (ui.step===3 && ui.step3Mode==='obstacle' && ui.obstacleDraft) {
       if (e.key==='Escape') {
+        if(ui.addColumn){ui.addColumn=false;ui.obstacleIndex=-1;renderBar();render();return;}
         if(ui.lassoOn||ui.pillarLasso){ui.lassoOn=false;ui.pillarLasso=null;renderBar();render();return;}
         return cancelObstacleReview();
       }
@@ -6013,6 +6129,7 @@ grant select on public.fp_projects to anon;`;
   const dropInteract = () => {
     if(roomDraw){roomDraw=null;ui.roomGhost=null;ui.drawRoom=false;renderBar();render();}
     if(roomResize)cancelFreeResize();
+    if(printFrameEdit)cancelPrintFrameEdit();
     if(printFrameDrag){printFrameDrag=null;ui.printGhost=null;ui.printDraw=false;renderBar();render();}
     if(publicLabelDrag){
       const pd=publicLabelDrag;publicLabelDrag=null;
