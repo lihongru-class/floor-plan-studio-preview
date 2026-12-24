@@ -175,7 +175,8 @@ footer .bad{color:var(--warn)}
 .roomPick{flex-wrap:wrap}
 }
 body:not([data-phase="4"]) .demoActions{display:none}
-#workspaceTools #bar .seg:has([data-s3]){display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #workspaceTools #bar .seg:has([data-s3]){display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #workspaceTools #bar .seg.seg3{grid-template-columns:repeat(3,minmax(0,1fr))}
 #workspaceTools #bar [data-s3]{min-height:34px;padding:5px 2px;white-space:normal}
 #workspaceTools #lib .actions{position:sticky;bottom:0;background:white;padding:10px 0;border-top:1px solid var(--line)}
 @media(max-width:560px){#workspaceTools #bar .seg:has([data-s3]){grid-template-columns:1fr}}
@@ -340,9 +341,9 @@ body:not([data-phase="4"]) .demoActions{display:none}
   <aside id="workspaceTools">
     <header><button id="projectName" title="点击改名"></button><button class="btn" id="homePlans">‹ 首页</button><button class="btn" id="newPlan">新建</button><button class="btn" id="savePlan">保存</button><button class="btn" id="publishPlan">发布</button><button class="btn ghost sm" id="cloudOpen">☁ 云同步</button><button class="btn ghost sm" id="btnUndo">撤销</button><small id="saveState" role="status"></small><small id="cloudState" role="status"></small></header>
     <nav id="steps" role="tablist" aria-label="工作步骤">
-  <button class="step" data-step="1"><i>1</i>放底图</button>
-  <button class="step" data-step="2"><i>2</i>对尺寸</button>
-  <button class="step" data-step="3"><i>3</i>圈场地</button>
+  <button class="step" data-step="1"><i>1</i>底图尺寸</button>
+  <button class="step" data-step="2"><i>2</i>圈场地</button>
+  <button class="step" data-step="3"><i>3</i>补充信息</button>
   <button class="step" data-step="4"><i>4</i>摆房间</button>
   <button class="step" data-step="5"><i>5</i>出图</button>
     </nav>
@@ -379,7 +380,7 @@ body:not([data-phase="4"]) .demoActions{display:none}
 
 <dialog id="structureGuide" aria-labelledby="structureTitle">
   <h3 id="structureTitle">场地轮廓已确认</h3>
-  <p>可以直接先去摆放房间。柱子／障碍物和出入口不是必选项，之后随时能回到第 3 步增补。</p>
+  <p>可以先到第 3 步「补充信息」校对障碍物和出入口，也可以直接去摆放房间；之后随时能回到第 3 步增补。</p>
   <div class="foot"><button type="button" class="btn" id="startStructure">先校对障碍物</button><button type="button" class="btn main" id="skipStructure">直接去摆房间</button></div>
 </dialog>
 
@@ -1404,9 +1405,9 @@ if (typeof window !== 'undefined') window.Core = Core;
   ];
 
   const HINTS = {
-    1: '导入底图后会自动检查图纸方向：如轴线 / 墙线倾斜会弹出提示，确认后自动旋转摆正，再继续识别图上尺寸并缩放到正确大小；标注不清时可在下一步用直尺校准。',
-    2: '底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用手动直尺校准。',
-    3: '<b>第 3 步 圈场地</b> 用钢笔逐点描边，回到起点、双击或按 Enter 确认轮廓。',
+    1: '<b>第 1 步 底图尺寸</b>：选择 CAD 导出的 PNG / JPG 底图，导入后会自动检查图纸方向并识别图上尺寸、缩放到正确大小。标注不清时可用「手动直尺」校准，或用底图大小滑块微调；网格只作尺寸参考。',
+    2: '<b>第 2 步 圈场地</b>：可用「粗笔圈选」或「钢笔画场地」圈出轮廓。钢笔画场不吸附网格线，正交也仅保持水平 / 垂直。回到起点、双击或按 Enter 确认轮廓。',
+    3: '<b>第 3 步 补充信息</b>（可选）：校对障碍物与柱子、核对出入口。选择上方工具后按提示操作；完成后点「去摆房间」或手动选择第 4 步。',
     4: '<b>第 4 步 摆房间</b>：从右侧产品库拿起房间，在场地内点一下或拖动摆放，松开就自动安装；产品清单右边一列可直接点某间房单独摆放。也可以点「＋ 创建房间」在画布上框选任意房间。选中房间后拖动即可移动，自由房间可拖动边角手柄拉伸、双击改名、右键打开属性面板设置长宽、颜色和出入口位置。入口和出口箭头始终保留，贴边重合时沿边线错开显示。摆放后点击入口 / 出口标签，可按房间属性中添加已配置连接的房间（公共区除外）。需要绕行的连接会询问是否建立走廊，建立后会成为可像房间一样编辑的走廊。选中房间点「成组」再点选其他房间后点「完成成组」，拖动任意成员即可整体移动，点「解组」还原。方案栏可点「拷贝方案」复制当前布局并继续编辑，切换标签互不影响。空白处右键可量尺寸、量面积、创建房间或文字标注。',
     5: '<b>第 5 步 出图</b>：面积已经自动算好了。导出图片发给客户，或保存项目下次接着画。可先选打印框比例（3:2 / 16:9、横版 / 竖版）并「框选打印框」，导出图片和矢量图时只输出框内范围。打印框画好后可拖动框内移动，拖四角或四边的小方块手柄可等比例拉伸；框外的场地范围会显示浅灰遮罩。多个方案时可在「导出方案」勾选单个或同时勾选多个，多选会合并成一张带方案标题的总图。空白处右键可量尺寸、量面积、创建房间或文字标注。'
   };
@@ -2445,7 +2446,8 @@ if (typeof window !== 'undefined') window.Core = Core;
     ui.directEdit=false;ui.siteFocus=false;ui.step = n; ui.tool = 'paint'; ui.stamp = null; ui.calib = null; ui.ghost = null;
     ui.pen = { pts: [], hover: null };
     resetBrush();
-    if (n === 3) ui.step3Mode = model.img ? 'brush' : 'pen';
+    if (n === 2) ui.step3Mode = model.img ? 'brush' : 'pen';
+    else if (n === 3) ui.step3Mode = 'info';
     document.querySelectorAll('.step').forEach(el => {
       const s = +el.dataset.step;
       el.setAttribute('aria-selected',String(s===n));
@@ -2499,41 +2501,45 @@ if (typeof window !== 'undefined') window.Core = Core;
     const busy = recognition?.target === model.img && recognition?.busy;
     let h = '';
     if (s === 1) {
-      h += `<span class="grp"><button class="btn main" id="bImg">选择图片…</button></span>`;
+      h += `<span class="grp"><button class="btn ${model.img?'':'main'}" id="bImg">${model.img?'更换图片…':'选择图片…'}</button></span>`;
       if (model.img) {
-
         h += opacityCtrl();
         h += filterCtrl();
-        h += `<span class="grp"><button class="btn" id="bRecognize" ${busy?'disabled':''}>${busy?'尺寸识别中…':'重新识别尺寸'}</button></span>`;
+        h += `<span class="grp"><button class="btn ${ui.calib ? 'on' : 'main'}" id="bCal" title="图纸尺寸标注不清时，在图上点选一条已知长度的线两端，再填写真实长度">手动直尺</button>
+          <button class="btn" id="bRecognize" ${busy?'disabled':''}>${busy?'尺寸识别中…':'重新识别尺寸'}</button></span>`;
         h += `<span class="grp"><button class="btn" id="bAutoRotate" ${busy?'disabled':''} title="检测轴线 / 墙线倾斜并自动旋转摆正底图">自动旋转</button></span>`;
-        h += `<span class="grp"><button class="btn ghost" id="bImgDel">去掉底图</button></span>`;
+        h += scaleCtrl()+`<span>比例 1 像素 ≈ ${model.img.s.toFixed(2)} mm</span>`;
       }
-      h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
-    } else if (s === 2) {
-      h += `<span class="grp"><button class="btn ${ui.calib ? 'on' : 'main'}" id="bCal" title="图纸尺寸标注不清时，在图上点选一条已知长度的线两端，再填写真实长度" ${model.img ? '' : 'disabled'}>手动直尺</button>
-        <button class="btn" id="bRecognize" ${!model.img || busy?'disabled':''}>${busy?'尺寸识别中…':'重新识别尺寸'}</button></span>`;
-      if(model.img) h += `<span class="grp"><button class="btn" id="bAutoRotate" ${busy?'disabled':''} title="检测轴线 / 墙线倾斜并自动旋转摆正底图">自动旋转</button></span>`;
       h += `<span class="grp"><label for="bGrid">网格</label><input type="range" id="bGrid" min="300" max="4800" step="300" value="${model.grid}" style="width:160px"><b id="gridV">${model.grid} mm</b></span>`;
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
-    } else if (s === 3) {
-      hint.innerHTML=brushing()?brushHint:HINTS[3];
+      if(model.img) h += `<span class="grp"><button class="btn ghost" id="bImgDel">去掉底图</button></span>`;
+    } else if (s === 2) {
+      hint.innerHTML=brushing()?brushHint:HINTS[2];
       const drawing = ui.pen && ui.pen.pts.length;
-      const obsMode = ui.step3Mode === 'obstacle';
-      const columnMode = obsMode && !!ui.addColumn;
-      const entranceMode = ui.step3Mode==='entrance';
       h += `<span class="grp"><span class="seg">
         <button data-s3="brush" class="${brushing()?'on':''}" ${model.img?'':'disabled'}>粗笔圈选</button>
         <button data-s3="pen" class="${ui.step3Mode==='pen'?'on':''}">钢笔画场地</button>
-        <button data-s3="obstacle" class="${obsMode&&!ui.addColumn?'on':''}" ${model.boundary.length?'':'disabled'}>校对障碍物</button>
-        <button data-s3="column" class="${columnMode?'on':''}" ${model.boundary.length?'':'disabled'} title="标柱子：点一下放一根当前尺寸的方柱"><span aria-hidden="true">▣</span> 标柱子</button>
-        <button data-s3="entrance" class="${entranceMode?'on':''}" ${model.boundary.length?'':'disabled'}>出入口</button>
       </span></span>`;
       if (brushing()) {
         const p=wand.preview;
         h+=`<span class="grp"><label for="waxSize">笔宽</label><input type="range" id="waxSize" min="12" max="84" step="4" value="${wand.size}" style="width:100px"><span id="waxVal">${wand.size}px</span></span>
           <span class="grp"><button class="btn" id="undoWax" ${wand.strokes.length?'':'disabled'}>撤回一笔</button><button class="btn" id="newWax" ${wand.strokes.length?'':'disabled'}>重画</button><button class="btn main" id="acceptWax" ${p?'':'disabled'}>确认场地</button></span>`;
         if (p) h+=`<span class="grp">墙线匹配 ${p.hits}/${p.points.length}${p.hits<p.points.length?' · 橙色边待核对':''}</span>`;
+      } else if (ui.step3Mode==='pen') {
+        h += `<span class="grp"><button class="btn ${ui.penOrtho?'on':''}" id="bOrtho">正交</button>
+          ${drawing?`<button class="btn main" id="bClosePen">闭合</button>`:''}</span>`;
       }
+      h += `<span class="grp"><button class="btn ghost" id="bClearSite">清空场地</button><button class="btn" id="bFit">适应窗口</button></span>`;
+    } else if (s === 3) {
+      hint.innerHTML=HINTS[3];
+      const obsMode = ui.step3Mode === 'obstacle';
+      const columnMode = obsMode && !!ui.addColumn;
+      const entranceMode = ui.step3Mode==='entrance';
+      h += `<span class="grp"><span class="seg seg3">
+        <button data-s3="obstacle" class="${obsMode&&!ui.addColumn?'on':''}" ${model.boundary.length?'':'disabled'}>校对障碍物</button>
+        <button data-s3="column" class="${columnMode?'on':''}" ${model.boundary.length?'':'disabled'} title="标柱子：点一下放一根当前尺寸的方柱"><span aria-hidden="true">▣</span> 标柱子</button>
+        <button data-s3="entrance" class="${entranceMode?'on':''}" ${model.boundary.length?'':'disabled'}>出入口</button>
+      </span></span>`;
       if (obsMode) {
         const selected = ui.obstacleDraft?.[ui.obstacleIndex];
         const bounds = selected && cellsBox(selected.cells);
@@ -2548,7 +2554,7 @@ if (typeof window !== 'undefined') window.Core = Core;
           <button class="btn ${ui.scanning?'on':''}" id="scanObstacles" ${!model.img||busy?'disabled':''}>${ui.scanning?'识别中…':'自动识别'}</button>
           <button class="btn" id="removeStructure" ${selected?'':'disabled'}>删除选中</button></span>
           <span class="grp"><button class="btn ghost" id="cancelStructure">放弃本次修改</button>
-          <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物，去摆房间'}</button></span>
+          <button class="btn main" id="acceptStructure" ${busy?'disabled':''}>${ui.directEdit?'完成编辑':'确认障碍物'}</button></span>
           <span class="grp note">${selected?`${selected.kind} · ${(bounds.x1-bounds.x0)*BASE} × ${(bounds.y1-bounds.y0)*BASE} mm`:(ui.scanSummary || `${ui.obstacleDraft?.length || 0} 个障碍物待校对`)}</span>`;
       } else if (entranceMode) {
         hint.textContent = '核对门洞候选。点选后沿边拖动，修改宽度或类型。误判可删除，漏检可点「补出入口」后沿边添加。';
@@ -2562,12 +2568,12 @@ if (typeof window !== 'undefined') window.Core = Core;
           <button class="btn" id="removeEntrance" ${opening?'':'disabled'}>删除选中</button></span>
           <span class="grp"><button class="btn ghost" id="cancelEntrances">放弃本次修改</button>
           <button class="btn" id="skipEntrance">先去摆房间</button>
-          <button class="btn main" id="acceptEntrance" ${ui.doorScanning?'disabled':''}>确认出入口，继续摆房间</button></span>
+          <button class="btn main" id="acceptEntrance" ${ui.doorScanning?'disabled':''}>确认出入口</button></span>
           <span class="grp note">${ui.doorSummary || `${ui.entranceDraft?.length || 0} 处出入口待校对`}</span>`;
       } else {
-        if (ui.step3Mode==='pen') h += `<span class="grp"><button class="btn ${ui.penOrtho?'on':''}" id="bOrtho">正交</button>
-          ${drawing?`<button class="btn main" id="bClosePen">闭合</button>`:''}</span>`;
-        h += `<span class="grp"><button class="btn ghost" id="bClearSite">清空场地</button></span>`;
+        hint.textContent = model.boundary.length
+          ? '补充信息（可选）：校对障碍物、点放柱子或核对出入口。选择上方工具后按提示操作；完成后点「去摆房间」或手动选择第 4 步。'
+          : '请先在步骤 2「圈场地」画出场地轮廓，再补充障碍物、柱子和出入口。';
       }
       h += `<span class="grp"><button class="btn" id="bFit">适应窗口</button></span>`;
     } else if (s === 4) {
@@ -2592,16 +2598,22 @@ if (typeof window !== 'undefined') window.Core = Core;
       h += `<span class="grp"><button class="btn" id="bSave">导出 JSON</button><button class="btn" id="bOpen">打开项目</button><button class="btn ghost" id="bNew">新建</button></span>`;
     }
     if(s<=3){
-      const title=['','导入平面底图','核对真实尺寸',ui.obstacleDraft?'校对障碍物':ui.entranceDraft?'校对出入口':'标出场地轮廓'][s];
-      if(s===1)hint.textContent=model.img?'底图已导入：会自动检查图纸方向、识别图上尺寸并缩放；标注不清时可在下一步用「手动直尺」校准。如需重新摆正，可点「自动旋转」。':'选择 CAD 导出的 PNG 或 JPG 图片；导入后会自动检查图纸方向并识别图上尺寸、缩放到正确大小。';
-      if(s===2)hint.textContent=ui.calib?'沿一条已知尺寸线点击两个端点，再填入真实长度。':busy?'正在自动识别图上的尺寸标注…':recognition?.target===model.img&&recognition.status==='fail'?'未能确认尺寸，已保留当前比例。请点「手动直尺」点选一条已知长度。':'底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用「手动直尺」校准。';
-      $('panelTitle').textContent=title;
-      if(s===2&&model.img)h+=scaleCtrl()+`<span>比例 1 像素 ≈ ${model.img.s.toFixed(2)} mm</span>`;
-      if(!ui.obstacleDraft&&!ui.entranceDraft)h+=`<div class="actions">${s>1?'<button class="btn" id="prevGuide">上一步</button>':''}
-        <button class="btn main" id="nextGuide" ${s===3&&!model.boundary.length?'disabled':''}>${s===1?'下一步 · 对尺寸':s===2?'下一步 · 圈场地':'去摆房间'}</button></div>`;
+      if(s===1){
+        if(ui.calib)hint.textContent='沿一条已知尺寸线点击两个端点，再填入真实长度。';
+        else if(model.img){
+          if(busy)hint.textContent='正在自动识别图上的尺寸标注…';
+          else if(recognition?.target===model.img&&recognition.status==='fail')hint.textContent='未能确认尺寸，已保留当前比例。请点「手动直尺」点选一条已知长度，或稍后重新识别。';
+          else if(recognition?.target===model.img&&recognition.status==='ok')hint.textContent='底图已按识别到的尺寸自动缩放；如标注不清或有偏差，可用「手动直尺」或底图大小滑块微调。';
+          else hint.innerHTML=HINTS[1];
+        }else hint.innerHTML=HINTS[1];
+      }
+      $('panelTitle').textContent=['','底图尺寸','圈场地','补充信息'][s];
+      if(s<=2&&!ui.obstacleDraft&&!ui.entranceDraft)h+=`<div class="actions">${s>1?'<button class="btn" id="prevGuide">上一步</button>':''}
+        <button class="btn main" id="nextGuide" ${s===2&&!model.boundary.length?'disabled':''}>${s===1?'下一步 · 圈场地':'下一步 · 补充信息'}</button></div>`;
+      else if(s===3&&!ui.obstacleDraft&&!ui.entranceDraft)h+=`<div class="actions"><button class="btn" id="prevGuide">上一步</button><button class="btn main" id="nextGuide" ${!model.boundary.length?'disabled':''}>去摆房间</button></div>`;
     }
     if(s>=4)$('panelTitle').textContent=s===4?'房间布置':'出图与保存';
-    if(s<=2 && model.img && recognition?.target===model.img){
+    if(s===1 && model.img && recognition?.target===model.img){
       h+=`<div role="status" class="recognition ${esc(recognition.status||'info')}">${esc(recognition.message)}</div>`;
     }
     bar.innerHTML = h;
@@ -2626,7 +2638,7 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('bAutoRotate', manualAutoRotate);
     on('bFit', () => { fit(); render(); });
     on('bCal', () => {
-      if (ui.calib) { ui.calib = null; hint.innerHTML = HINTS[2]; }
+      if (ui.calib) { ui.calib = null; hint.innerHTML = HINTS[1]; }
       else { cancelRecognition(); ui.calib = { pts: [] }; hint.innerHTML = '<b>手动直尺已打开</b>：在图上点两个点（一条你已知长度的线的两端），然后填真实长度。按 Esc 取消。'; }
       renderBar(); render();
     });
@@ -2645,9 +2657,9 @@ if (typeof window !== 'undefined') window.Core = Core;
     on('scanDoors',scanDoors);
     on('addEntrance',()=>{ ui.addDoor=!ui.addDoor; ui.openingIndex=null; renderBar(); render(); });
     on('acceptEntrance',confirmEntrances);
-    on('skipEntrance',async()=>{if(!await autoSaveBeforeSwitch())return;setStep(4);toast('已进入房间布置；出入口可随时回第 3 步增补');});
+    on('skipEntrance',async()=>{if(!await autoSaveBeforeSwitch())return;setStep(4);toast('已进入房间布置；出入口可随时回第 3 步「补充信息」增补');});
     on('removeEntrance',deleteOpening);
-    on('cancelEntrances',()=>{ discardEntranceReview(); editObstacles(); });
+    on('cancelEntrances',()=>{ discardEntranceReview(); ui.step3Mode='info'; renderBar(); render(); });
     if ($('openingWidth')) $('openingWidth').onchange=e=>resizeOpening(e.target.valueAsNumber);
     if ($('entranceKind')) $('entranceKind').onchange=e=>{
       const kind=e.target.value;
@@ -2695,8 +2707,15 @@ if (typeof window !== 'undefined') window.Core = Core;
     if (ov) ov.onchange = () => { ui.overlap = ov.checked; };
     bar.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => { ui.tool = b.dataset.tool; renderBar(); });
     bar.querySelectorAll('[data-s3]').forEach(b => b.onclick = () => {
-      if(wand.strokes.length) return toast('请先确认场地或按 Esc 放弃预览');
       const target=b.dataset.s3;
+      if(ui.step===2){
+        if(wand.strokes.length) return toast('请先确认场地或按 Esc 放弃预览');
+        if(target===ui.step3Mode)return;
+        if(ui.pen&&ui.pen.pts.length) return toast('请先确认或取消当前钢笔轮廓');
+        ui.step3Mode=target;ui.pen={pts:[],hover:null};renderBar();render();return;
+      }
+      if(ui.step!==3)return;
+      if(wand.strokes.length) return toast('请先确认场地或按 Esc 放弃预览');
       if(target==='column'){
         if(!model.boundary.length)return;
         if(ui.entranceDraft) return toast('请先确认出入口，或放弃本次修改');
@@ -5154,7 +5173,7 @@ grant select on public.fp_projects to anon;`;
   }
 
   const wand = {size:36, strokes:[], active:null, preview:null, version:0};
-  const brushing = () => ui.step===3 && ui.step3Mode==='brush';
+  const brushing = () => ui.step===2 && ui.step3Mode==='brush';
   const brushHint = '<b>粗笔圈选</b> 在场地内部涂一笔或沿内侧画圈，沿边勾出近闭合轮廓可保留凹口，沿边补画可调整附近边界，⌘Z 撤回一笔，Enter 确认，Esc 重画。';
   function resetBrush() {
     wand.version++; wand.active=null; wand.preview=null; wand.strokes=[];
@@ -5249,7 +5268,7 @@ grant select on public.fp_projects to anon;`;
 
   function cancelObstacleReview() {
     discardObstacleDraft();
-    ui.step3Mode = model.img ? 'brush' : 'pen';
+    ui.step3Mode = 'info';
     renderBar(); render();
   }
   function discardObstacleDraft() {
@@ -5585,8 +5604,8 @@ grant select on public.fp_projects to anon;`;
   function confirmObstacles() {
     if (!commitObstacleDraft()) return;
     check();save();
-    setStep(4);
-    toast('障碍物已保存，可继续摆房间；需要时可回第 3 步增补出入口');
+    setStep(3);
+    toast('障碍物已保存，可继续补充出入口，或点「去摆房间」');
   }
 
   function openingWidth(edge) {
@@ -5702,7 +5721,8 @@ grant select on public.fp_projects to anon;`;
   }
   function confirmEntrances() {
     if (!commitEntranceDraft()) return;
-    check(); save(); setStep(4);
+    check(); save(); setStep(3);
+    toast('出入口已保存，可继续补充其他信息，或点「去摆房间」');
   }
 
   function confirmBrush() {
@@ -5841,13 +5861,13 @@ grant select on public.fp_projects to anon;`;
     }
     if (ui.calib) { ui.calib.pts.push([wx, wy]); if (ui.calib.pts.length === 2) askCalib(); render(); return; }
 
-    if (ui.step === 1 || ui.step === 2) {
+    if (ui.step === 1) {
       if (model.img) { snap(); panning = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, ox: model.img.ox, oy: model.img.oy, moveImg: true }; }
       else panning = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy };
       return;
     }
 
-    if (ui.step === 3) {
+    if (ui.step === 2) {
       if (brushing()) {
         if(wand.active || (e.isTrusted && !e.isPrimary)) return;
         wand.version++; wand.preview=null;
@@ -5856,6 +5876,10 @@ grant select on public.fp_projects to anon;`;
         if(e.isTrusted) svg.setPointerCapture(e.pointerId);
         render(); return;
       }
+      if (ui.step3Mode === 'pen') handlePenClick(e, wx, wy);
+      return;
+    }
+    if (ui.step === 3) {
       if (ui.step3Mode === 'obstacle') {
         if (!model.boundary.length) { toast('先圈出场地，再放柱子'); return; }
         if (ui.addColumn) { placeColumnAt(cx,cy); return; }
@@ -5864,7 +5888,6 @@ grant select on public.fp_projects to anon;`;
         return;
       }
       if (ui.step3Mode==='entrance') return beginOpeningEdit(e,wx,wy);
-      handlePenClick(e, wx, wy);
       return;
     }
     if (ui.step === 4) {
@@ -5945,7 +5968,7 @@ grant select on public.fp_projects to anon;`;
       renderSoon(); return;
     }
     // 第 3 步：鼠标跟着走一个点，像钢笔 / 百度地图量面积
-    if (ui.step === 3 && ui.pen && ui.step3Mode === 'pen') {
+    if (ui.step === 2 && ui.pen && ui.step3Mode === 'pen') {
       const r = stage.getBoundingClientRect();
       if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
         const [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
@@ -6039,7 +6062,7 @@ grant select on public.fp_projects to anon;`;
 
   svg.addEventListener('dblclick', e => {
     if(ui.measure){if(ui.measure.mode==='area'&&!ui.measure.finished)finishMeasureArea();e.preventDefault();return;}
-    if (ui.step === 3) { if (ui.step3Mode === 'pen') finishPen(); return; }
+    if (ui.step === 2) { if (ui.step3Mode === 'pen') finishPen(); return; }
     if(ui.step>=4){
       const [,,wx,wy]=cellAt(e);
       const t=textAt(wx,wy);
@@ -6105,7 +6128,7 @@ grant select on public.fp_projects to anon;`;
     if (e.code === 'Space') { spaceDown = true; e.preventDefault(); }
     if (e.key === 'Shift') shiftDown = true;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-    if (e.key === 'Enter' && ui.step === 3 && ui.step3Mode === 'pen' && ui.pen && ui.pen.pts.length >= 3) { e.preventDefault(); finishPen(); }
+    if (e.key === 'Enter' && ui.step === 2 && ui.step3Mode === 'pen' && ui.pen && ui.pen.pts.length >= 3) { e.preventDefault(); finishPen(); }
     if (e.key === 'Escape') {
       ui.stamp = null; ui.calib = null; ui.selected = null; ui.ghost = null; ui.groupPick=null; ui.groupGhost=null; ui.drawRoom=false; roomDraw=null; ui.roomGhost=null; ui.textPlace=false; ui.selectedText=null; lastTextClick=null; textDrag=null; cancelTextEntry(); ui.printDraw=false; ui.printGhost=null; printFrameDrag=null;
       ui.pen = { pts: [], hover: null };
@@ -6123,7 +6146,7 @@ grant select on public.fp_projects to anon;`;
   });
   window.addEventListener('keyup', e => {
     if (e.code === 'Space') spaceDown = false;
-    if (e.key === 'Shift') { shiftDown = false; if (ui.step === 3) render(); }
+    if (e.key === 'Shift') { shiftDown = false; if (ui.step === 2) render(); }
   });
   // 指针在窗口外松开 / 手势被打断时，别把预览和拖拽状态留在画布上
   const dropInteract = () => {
@@ -6682,7 +6705,7 @@ grant select on public.fp_projects to anon;`;
   // ---------- 标尺标定 ----------
   function askCalib() {
     const m = $('modal'); m.classList.add('show'); $('minput').focus(); $('minput').select();
-    const close = () => { m.classList.remove('show'); hint.innerHTML = HINTS[2]; };
+    const close = () => { m.classList.remove('show'); hint.innerHTML = HINTS[1]; };
     $('mcancel').onclick = () => { ui.calib = null; close(); renderBar(); render(); };
     $('mok').onclick = () => {
       const L = +$('minput').value; close();
@@ -7272,11 +7295,11 @@ grant select on public.fp_projects to anon;`;
     };
   });
   $('startStructure').onclick = () => {
-    $('structureGuide').close(); editObstacles();
+    $('structureGuide').close(); setStep(3); editObstacles();
   };
   $('skipStructure').onclick = () => {
     $('structureGuide').close(); setStep(4);
-    toast('已进入房间布置；柱子、障碍物和出入口可随时回第 3 步增补');
+    toast('已进入房间布置；柱子、障碍物和出入口可随时回第 3 步「补充信息」增补');
   };
   measureMenu.querySelectorAll('[data-measure]').forEach(btn=>btn.onclick=()=>startMeasure(btn.dataset.measure));
   measureMenu.querySelectorAll('[data-canvas-action]').forEach(btn=>btn.onclick=async()=>{
